@@ -1,0 +1,603 @@
+openapi: 3.1.0
+info:
+  title: corp_dir_plus
+  version: 0.1.0
+  description: Внешний same-origin API. Подробности полей и прав описаны в API_CONTRACTS.md.
+servers:
+  - url: /api
+security:
+  - session: []
+paths:
+  /auth/login:
+    post:
+      summary: Вход
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Login'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      summary: Завершение сессии
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /auth/me:
+    get:
+      summary: Текущая учётная запись
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /employees:
+    get:
+      summary: Каталог
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: search, in: query, schema: {type: string}}
+        - {name: department_id, in: query, schema: {type: string}}
+        - {name: position_id, in: query, schema: {type: string}}
+        - {name: is_active, in: query, schema: {type: string, enum: ['true', 'false', all]}}
+        - {name: sort, in: query, schema: {type: string, enum: [name, -name, hire_date, -hire_date, department]}}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmployeePage'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Создать сотрудника
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmployeeWrite'}
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Id'}
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Профиль
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Изменить профиль
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/EmployeeWrite'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Деактивировать профиль
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/audit:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Кадровый журнал
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/avatar:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Получить JPEG
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            image/jpeg:
+              schema: {type: string, format: binary}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Загрузить аватар
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Photo'}
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Удалить аватар
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/biometrics/status:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Статус обработки фото
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/biometrics/consent:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Состояние оснований
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Зафиксировать основание
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Consent'}
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/biometrics/revoke-consent:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Отозвать основание
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Scope'}
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/biometrics/template:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    delete:
+      summary: Удалить шаблон
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /employees/search-by-photo:
+    post:
+      summary: Поиск по фото (LEGACY)
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/SearchPhoto'}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SearchResult'}
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/create-embedding:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Создать шаблон (LEGACY)
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Photo'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /employees/{id}/create-embedding-manual:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Обновить шаблон (LEGACY)
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/Photo'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /departments:
+    get:
+      summary: Подразделения
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Создать подразделение
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DepartmentWrite'}
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Id'}
+        default: {$ref: '#/components/responses/Error'}
+  /departments/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Подразделение
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Изменить подразделение
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DepartmentWrite'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Деактивировать подразделение
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /positions:
+    get:
+      summary: Должности
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Создать должность
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PositionWrite'}
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Id'}
+        default: {$ref: '#/components/responses/Error'}
+  /positions/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      summary: Должность
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    patch:
+      summary: Изменить должность
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PositionWrite'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Деактивировать должность
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /me/favorites:
+    get:
+      summary: Избранное
+      parameters:
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000}}
+        - {name: page_size, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: search, in: query, schema: {type: string}}
+        - {name: department_id, in: query, schema: {type: string}}
+        - {name: position_id, in: query, schema: {type: string}}
+        - {name: is_active, in: query, schema: {type: string, enum: ['true', 'false', all]}}
+        - {name: sort, in: query, schema: {type: string, enum: [name, -name, hire_date, -hire_date, department]}}
+      responses:
+        '200':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EmployeePage'}
+        default: {$ref: '#/components/responses/Error'}
+  /me/favorites/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      summary: Добавить в избранное
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Удалить из избранного
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      responses:
+        '204':
+          description: Операция выполнена
+        default: {$ref: '#/components/responses/Error'}
+  /users:
+    get:
+      summary: Учётные записи
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      summary: Создать учётную запись
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountWrite'}
+      responses:
+        '201':
+          description: Успешный ответ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Id'}
+        default: {$ref: '#/components/responses/Error'}
+  /users/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      summary: Изменить учётную запись
+      parameters:
+        - $ref: '#/components/parameters/Origin'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AccountWrite'}
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /system/health:
+    get:
+      summary: Состояние PostgreSQL
+      security: []
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+  /system/ready:
+    get:
+      summary: Состояние CV-сервиса
+      responses:
+        '200':
+          description: Успешный ответ
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: corp_dir_plus_session}
+  parameters:
+    Origin: {name: Origin, in: header, required: true, schema: {type: string}, description: Должен совпадать с APP_ORIGIN}
+  responses:
+    Error:
+      description: Ошибка запроса
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, error]
+            properties:
+              success: {const: false}
+              error:
+                type: object
+                required: [code, message, request_id]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+                  details: {type: object}
+                  request_id: {type: string, format: uuid}
+  schemas:
+    Id:
+      type: object
+      required: [id]
+      properties:
+        id: {type: string, format: uuid}
+    Login:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+    EmployeeWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        first_name: {type: string, maxLength: 100}
+        last_name: {type: string, maxLength: 100}
+        middle_name: {type: [string, 'null'], maxLength: 100}
+        email: {type: string, format: email}
+        hire_date: {type: string, format: date}
+        birth_date: {type: [string, 'null'], format: date}
+        department_id: {type: string, format: uuid}
+        position_id: {type: string, format: uuid}
+        internal_number: {type: string, maxLength: 20}
+        phone: {type: [string, 'null'], maxLength: 20}
+        address: {type: [string, 'null']}
+        emergency_contact: {type: [string, 'null']}
+        education: {type: [string, 'null']}
+        skills: {type: array, items: {type: string}}
+        telegram_username: {type: [string, 'null']}
+        notes: {type: [string, 'null']}
+        is_verified: {type: boolean}
+    EmployeePage:
+      type: object
+      required: [items, page, page_size, total]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [id, full_name, email, is_active]
+            properties:
+              id: {type: string, format: uuid}
+              full_name: {type: string}
+              email: {type: string}
+              is_active: {type: boolean}
+        page: {type: integer}
+        page_size: {type: integer}
+        total: {type: integer}
+    DepartmentWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        name: {type: string}
+        description: {type: [string, 'null']}
+        parent_department_id: {type: [string, 'null'], format: uuid}
+        manager_id: {type: [string, 'null'], format: uuid}
+        budget: {type: [number, 'null'], minimum: 0}
+        location: {type: [string, 'null']}
+    PositionWrite:
+      type: object
+      additionalProperties: false
+      properties:
+        title: {type: string}
+        description: {type: [string, 'null']}
+        level: {type: integer, minimum: 1}
+        salary_range_min: {type: [number, 'null'], minimum: 0}
+        salary_range_max: {type: [number, 'null'], minimum: 0}
+    AccountWrite:
+      type: object
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, format: password}
+        role: {type: string, enum: [admin, hr, manager, employee, security]}
+        employee_id: {type: [string, 'null'], format: uuid}
+        is_active: {type: boolean}
+        biometric_search: {type: boolean}
+        biometric_manage: {type: boolean}
+    Scope:
+      type: object
+      required: [scope]
+      properties:
+        scope: {type: string, enum: [avatar, face_search]}
+    Consent:
+      allOf:
+        - $ref: '#/components/schemas/Scope'
+        - type: object
+          required: [legal_basis, expires_at]
+          properties:
+            legal_basis: {type: string}
+            expires_at: {type: string, format: date-time}
+    Photo:
+      type: object
+      required: [photo]
+      properties:
+        photo: {type: string, format: binary}
+    SearchPhoto:
+      allOf:
+        - $ref: '#/components/schemas/Photo'
+        - type: object
+          properties:
+            threshold: {type: number, minimum: 0, maximum: 1, default: 0.8}
+            max_results: {type: integer, minimum: 1, maximum: 20, default: 5}
+            method: {const: cosine}
+    SearchResult:
+      type: object
+      required: [success, results, total_found, search_time_ms, request_id]
+      properties:
+        success: {const: true}
+        results:
+          type: array
+          items:
+            type: object
+            required: [employee_id, full_name, match_percentage, metric, similarity]
+            properties:
+              employee_id: {type: string, format: uuid}
+              full_name: {type: string}
+              department: {type: string}
+              position: {type: string}
+              email: {type: string}
+              avatar_url: {type: [string, 'null']}
+              match_percentage: {type: number, minimum: 0, maximum: 100}
+              similarity: {type: number, minimum: 0, maximum: 1}
+              metric: {const: cosine_similarity}
+        total_found: {type: integer}
+        search_time_ms: {type: number}
+        request_id: {type: string, format: uuid}
