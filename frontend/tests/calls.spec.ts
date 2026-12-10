@@ -7,13 +7,16 @@ const dotenv = readFileSync(new URL('../../.env', import.meta.url), 'utf8');
 const setting = (key: string) => process.env[key] ?? dotenv.match(new RegExp('^' + key + '=(.*)$', 'm'))?.[1].trim();
 const origin = process.env.TEST_ORIGIN ?? setting('APP_ORIGIN') ?? 'http://localhost:8088';
 const headers = { Origin: origin };
+const shareCheck = process.env.CALLS_E2E_SHARE === '1';
+const shareFixtureTitle = 'Corp Calls Share Fixture';
 const mediaArgs = [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   ...(process.env.CALLS_TEST_LOOPBACK === '1' ? ['--allow-loopback-in-peer-connection'] : []),
+  ...(shareCheck ? ['--auto-select-tab-capture-source-by-title=' + shareFixtureTitle] : []),
 ];
 test.use({ launchOptions: { args: mediaArgs } });
 const hangUp = /leave|hang up|покинуть|завершить/i;
-const mediaCheck = process.env.CALLS_E2E_MEDIA === '1';
+const mediaCheck = shareCheck || process.env.CALLS_E2E_MEDIA === '1';
 
 async function observeMedia(context: BrowserContext) {
   if (!mediaCheck) return;
@@ -45,6 +48,20 @@ async function joinRoom(page: Page) {
   return room;
 }
 
+async function receivedPackets(room: Awaited<ReturnType<typeof joinRoom>>, kind: 'audio' | 'video') {
+  return await room.locator('body').evaluate(async (_, wantedKind) => {
+    const peers = (globalThis as typeof globalThis & { corpCallsTestPeers?: RTCPeerConnection[] }).corpCallsTestPeers;
+    let received = 0;
+    for (const peer of peers ?? []) {
+      if (peer.connectionState === 'closed') continue;
+      (await peer.getStats()).forEach(report => {
+        if (report.type === 'inbound-rtp' && report.kind === wantedKind) received += report.packetsReceived;
+      });
+    }
+    return received;
+  }, kind);
+}
+
 test('закрытый созвон и посещаемость с двух браузерных сессий', async ({ browser, page }) => {
   test.skip(process.env.CALLS_E2E !== '1', 'Требуется запущенный профиль calls');
   test.setTimeout(180000);
@@ -72,6 +89,14 @@ test('закрытый созвон и посещаемость с двух бр
     await login(invitee, invitedEmail, password);
     await login(outsider, await employee('outsider'), password);
     await page.goto('/meetings');
+    await expect(page.getByRole('heading', { name: 'Встречи', exact: true })).toBeVisible();
+    if (process.env.CALLS_UI_PROOF === '1') {
+      await page.screenshot({ path: test.info().outputPath('calls-desktop.png') });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+      await page.screenshot({ path: test.info().outputPath('calls-mobile.png') });
+      await page.setViewportSize({ width: 1280, height: 900 });
+    }
     await page.getByRole('button', { name: 'Создать встречу' }).click();
     await page.getByLabel('Название встречи').fill(title);
     await page.getByLabel('Почта приглашённых').fill(invitedEmail);
@@ -103,19 +128,24 @@ test('закрытый созвон и посещаемость с двух бр
     await expect.poll(async () => (await history()).length, { timeout: 20000 }).toBe(1);
     if (mediaCheck) {
       await organizerRoom.getByRole('button', { name: /unmute|включить микрофон/i }).first().click();
-      await expect.poll(async () => await invitedRoom.locator('body').evaluate(async () => {
-        const peers = (globalThis as typeof globalThis & { corpCallsTestPeers?: RTCPeerConnection[] }).corpCallsTestPeers;
-        let received = 0;
-        for (const peer of peers ?? []) {
-          if (peer.connectionState === 'closed') continue;
-          (await peer.getStats()).forEach(report => {
-            if (report.type === 'inbound-rtp' && report.kind === 'audio') received += report.packetsReceived;
-          });
-        }
-        return received;
-      }), { timeout: 25000 }).toBeGreaterThan(10);
+      await expect.poll(() => receivedPackets(invitedRoom, 'audio'), { timeout: 25000 }).toBeGreaterThan(10);
       await organizerRoom.getByRole('button', { name: /^mute|выключить микрофон/i }).first().click();
       await expect(organizerRoom.getByRole('button', { name: /unmute|включить микрофон/i }).first()).toBeVisible();
+    }
+    if (shareCheck) {
+      const fixtureTab = await page.context().newPage();
+      try {
+        await fixtureTab.setContent('<title>' + shareFixtureTitle + '</title><h1>Тестовая вкладка</h1>');
+        await page.bringToFront();
+        await organizerRoom.getByRole('button', {
+          name: /share your screen|start (sharing your screen|screen sharing)|показать экран/i,
+        }).first().click({ timeout: 10000 });
+        await expect.poll(() => receivedPackets(invitedRoom, 'video'), { timeout: 25000 }).toBeGreaterThan(0);
+        await organizerRoom.getByRole('button', { name: /stop sharing|stop screen sharing|остановить показ/i })
+          .first().click({ timeout: 10000 });
+      } finally {
+        await fixtureTab.close();
+      }
     }
     await invitedRoom.getByRole('button', { name: hangUp }).first().click();
     await invitedPage.getByRole('button', { name: 'Закрыть окно созвона' }).click();

@@ -1,13 +1,13 @@
 services:
   backend:
     environment:
-      CALLS_JITSI_ORIGIN: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      CALLS_JITSI_ORIGIN: ${CALLS_JITSI_ORIGIN:-http://127.0.0.1:8000}
       CALLS_JWT_SECRET: ${CALLS_JWT_SECRET:?Run deploy/setup-calls.ps1}
       CALLS_ATTENDANCE_SECRET: ${CALLS_ATTENDANCE_SECRET:?Run deploy/setup-calls.ps1}
     networks: [data, web, meetings, call-events]
   frontend:
     environment:
-      CALLS_FRAME_SOURCE: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      CALLS_FRAME_SOURCE: ${CALLS_JITSI_ORIGIN:-http://127.0.0.1:8000}
 
   jitsi-web:
     image: ghcr.io/jitsi/web:stable-11509-2
@@ -15,7 +15,7 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
     environment:
-      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://127.0.0.1:8000}
       ENABLE_AUTH: "1"
       ENABLE_GUESTS: "0"
       AUTH_TYPE: jwt
@@ -32,7 +32,7 @@ services:
       XMPP_BOSH_URL_BASE: http://jitsi-prosody:5280
       XMPP_SERVER: jitsi-prosody
       TZ: Europe/Saratov
-    depends_on: [jitsi-prosody, jitsi-jicofo, jitsi-jvb]
+    depends_on: [jitsi-prosody, jitsi-jicofo, jitsi-jvb, jitsi-turn]
     volumes:
       - jitsi-web-config:/config
       - ./deploy/jitsi/custom-config.js:/config/custom-config.js:ro
@@ -43,7 +43,7 @@ services:
     image: ghcr.io/jitsi/prosody:stable-11509-2
     profiles: [calls]
     environment:
-      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://127.0.0.1:8000}
       ENABLE_AUTH: "1"
       ENABLE_GUESTS: "0"
       AUTH_TYPE: jwt
@@ -53,6 +53,11 @@ services:
       JWT_ACCEPTED_AUDIENCES: corp_dir_plus
       JWT_ALLOW_EMPTY: "0"
       JWT_ENABLE_DOMAIN_VERIFICATION: "1"
+      TURN_HOST: "127.0.0.1"
+      TURN_PORT: "3478"
+      TURN_TRANSPORT: tcp
+      TURN_TTL: "3600"
+      TURN_CREDENTIALS: ${CALLS_TURN_SECRET:?Run deploy/setup-calls.ps1}
       ENABLE_XMPP_WEBSOCKET: "1"
       ENABLE_BREAKOUT_ROOMS: "0"
       JICOFO_AUTH_PASSWORD: ${CALLS_JICOFO_PASSWORD:?Run deploy/setup-calls.ps1}
@@ -89,14 +94,34 @@ services:
     ports:
       - "127.0.0.1:10000:10000/udp"
     environment:
-      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://127.0.0.1:8000}
       JVB_ADVERTISE_IPS: ${CALLS_JVB_ADVERTISE_IPS:-127.0.0.1}
+      JVB_ADVERTISE_PRIVATE_CANDIDATES: "true"
+      JVB_DISABLE_STUN: "1"
       JVB_AUTH_PASSWORD: ${CALLS_JVB_PASSWORD}
       XMPP_SERVER: jitsi-prosody
       TZ: Europe/Saratov
     depends_on: [jitsi-prosody]
     volumes:
       - jitsi-jvb-config:/config
+    networks: [calls-media]
+    restart: unless-stopped
+
+  jitsi-turn:
+    image: coturn/coturn:4.19.2-r0-alpine@sha256:974824bdefa8759b7aa4508daf5066fdd9f5411e925055b6132fb2904aecca01
+    profiles: [calls]
+    entrypoint: ["/bin/sh", "/opt/start-turn.sh"]
+    environment:
+      TURN_SECRET: ${CALLS_TURN_SECRET:?Run deploy/setup-calls.ps1}
+    ports:
+      - "127.0.0.1:3478:3478/tcp"
+    volumes:
+      - ./deploy/jitsi/start-turn.sh:/opt/start-turn.sh:ro
+    depends_on:
+      jitsi-jvb:
+        condition: service_started
+        restart: true
+    security_opt: ["no-new-privileges:true"]
     networks: [calls-media]
     restart: unless-stopped
 

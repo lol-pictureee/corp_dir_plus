@@ -1,19 +1,25 @@
 $ErrorActionPreference = 'Stop'
 $file = Join-Path (Split-Path -Parent $PSScriptRoot) '.env.calls'
-if (Test-Path -LiteralPath $file) {
-    Write-Output 'Existing .env.calls left unchanged.'
-    return
-}
+$existing = Test-Path -LiteralPath $file
+$current = if ($existing) { [System.IO.File]::ReadAllText($file) } else { '' }
 
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try {
-    $lines = foreach ($name in 'CALLS_JWT_SECRET', 'CALLS_ATTENDANCE_SECRET', 'CALLS_JICOFO_PASSWORD', 'CALLS_JVB_PASSWORD') {
+    $lines = @(foreach ($name in 'CALLS_JWT_SECRET', 'CALLS_ATTENDANCE_SECRET', 'CALLS_JICOFO_PASSWORD', 'CALLS_JVB_PASSWORD', 'CALLS_TURN_SECRET') {
+        if ($current -match "(?m)^${name}=") { continue }
         $bytes = New-Object byte[] 32
         $rng.GetBytes($bytes)
         $hex = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
         "$name=$hex"
+    })
+    if ($existing) {
+        if ($lines.Count -gt 0) {
+            [System.IO.File]::AppendAllText($file, [Environment]::NewLine + ($lines -join [Environment]::NewLine) + [Environment]::NewLine)
+        }
+        Write-Output 'Kept existing settings; added only missing credentials.'
+        return
     }
-    $lines += 'CALLS_JITSI_ORIGIN=http://localhost:8000'
+    $lines += 'CALLS_JITSI_ORIGIN=http://127.0.0.1:8000'
     $lines += 'CALLS_JVB_ADVERTISE_IPS=127.0.0.1'
     $stream = [System.IO.File]::Open($file, 'CreateNew', 'Write', 'None')
     try {
