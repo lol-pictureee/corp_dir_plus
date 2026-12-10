@@ -5,6 +5,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { api, dateLabel, isHR, write } from './api';
 import type { Actor, Department, Employee, Page, Position } from './api';
 import { Avatar, ErrorBox, Skeleton, useNotify } from './ui';
+import { CatalogMetrics, CatalogProfile, ProfilePlaceholder, useCatalogOverview } from './catalog-overview';
 
 const pageSize = 12;
 
@@ -16,6 +17,8 @@ export function Catalog({ actor, favorites = false, photoAction }: {
   const [draft, setDraft] = useState(applied);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>();
+  const [selectedID, setSelectedID] = useState<string>();
+  const overview = useCatalogOverview(actor, !favorites);
   const client = useQueryClient();
   const notify = useNotify();
   const page = Math.min(100000, Math.max(1, Number.parseInt(url.get('page') ?? '1', 10) || 1));
@@ -53,12 +56,8 @@ export function Catalog({ actor, favorites = false, photoAction }: {
   const departments = useQuery({ queryKey: ['departments'], queryFn: () => api<Department[]>('/departments') });
   const positions = useQuery({ queryKey: ['positions'], queryFn: () => api<Position[]>('/positions') });
   const totals = useQuery({
-    queryKey: ['catalog', 'totals'],
-    queryFn: async () => {
-      const total = await api<Page>('/employees?page_size=1');
-      const active = isHR(actor) ? await api<Page>('/employees?page_size=1&is_active=true') : total;
-      return { total: total.total, active: active.total };
-    },
+    queryKey: ['catalog', 'active-total'],
+    queryFn: ({ signal }) => api<Page>('/employees?page_size=1&is_active=true', { signal }),
     enabled: !favorites,
   });
   const toggle = useMutation({
@@ -108,14 +107,18 @@ export function Catalog({ actor, favorites = false, photoAction }: {
     next.set('page', String(last));
     setUrl(next, { replace: true });
   }, [list.data, list.isPlaceholderData, page, last, url, setUrl]);
-  return <>
+  const selected = list.data?.items.find(row => row.id === selectedID) ?? list.data?.items[0];
+  return <div className={favorites ? 'catalog-layout' : 'catalog-layout with-preview'}>
+    <div className="catalog-main">
     <div className="page-head"><div><h1>{favorites ? 'Избранное' : 'Сотрудники'}</h1>
-      {!favorites && <p className="directory-count">{totals.data ? `${totals.data.active} активных · ${departments.data?.length ?? '—'} подразделений` : 'Корпоративный справочник'}</p>}</div>
+      {!favorites && <p className="directory-count">{totals.data ? `${totals.data.total} активных · ${departments.data?.length ?? '—'} подразделений` : 'Корпоративный справочник'}</p>}</div>
       <div className="actions">
         {photoAction && <button className="button photo-button" onClick={photoAction}><ScanFace size={18} /> Поиск по фото</button>}
         {!favorites && isHR(actor) && <Link className="button primary" to="/employees/new"><Plus size={20} /> Добавить сотрудника</Link>}
       </div>
     </div>
+    {!favorites && <CatalogMetrics employeeCount={totals.data?.total} departmentCount={departments.data?.length}
+      favoriteCount={overview.favorites} meetings={overview.meetings} showMeetings={actor.role === 'admin'} />}
     <ErrorBox error={departments.error ?? positions.error ?? toggle.error ?? exportError} />
     <section className="glass filters" aria-label="Фильтры каталога">
       <div className="search-field"><Search size={19} /><input aria-label="Поиск сотрудников" type="search" placeholder="ФИО, почта, номер или должность"
@@ -144,8 +147,15 @@ export function Catalog({ actor, favorites = false, photoAction }: {
         {(applied || department || position) && <button className="button" onClick={() => { setDraft(''); setUrl({}); }}>Сбросить фильтры</button>}
       </div> : <table>
         <thead><tr><th scope="col">Сотрудник</th><th scope="col">Подразделение</th><th scope="col">Рабочие контакты</th><th scope="col">Дата найма</th><th scope="col"><span className="sr-only">Избранное</span></th></tr></thead>
-        <tbody>{list.data.items.map(row => <tr key={row.id}>
-          <td><Link className="identity" to={'/employees/' + row.id}><Avatar name={row.full_name} src={row.avatar_url} />
+        <tbody>{list.data.items.map(row => <tr key={row.id} className={!favorites && selected?.id === row.id ? 'is-current' : ''}>
+          <td><Link className="identity" to={'/employees/' + row.id}
+            aria-current={!favorites && selected?.id === row.id ? 'true' : undefined}
+            onClick={event => {
+              if (favorites || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey ||
+                !window.matchMedia('(min-width: 1210px)').matches) return;
+              event.preventDefault();
+              setSelectedID(row.id);
+            }}><Avatar name={row.full_name} src={row.avatar_url} />
             <span><strong>{row.full_name}</strong><small>{row.position}{row.is_active ? '' : ' · Неактивен'}</small></span></Link></td>
           <td><span className="pill">{row.department}</span></td>
           <td><a className="email" href={'mailto:' + row.email}>{row.email}</a><small>{row.phone || '—'}</small></td>
@@ -159,5 +169,10 @@ export function Catalog({ actor, favorites = false, photoAction }: {
         <button className="icon-button" disabled={page >= last || list.isPlaceholderData} onClick={() => filter('page', String(page + 1))} aria-label="Следующая страница"><ChevronRight size={19} /></button>
       </div></div>}
     </section>}
-  </>;
+    </div>
+    {!favorites && <div className="catalog-side">{selected ?
+      <CatalogProfile key={selected.id} employee={selected} actor={actor} meetings={overview.meetings}
+        department={departments.data?.find(item => item.id === selected.department_id)}
+        favoritePending={toggle.isPending} toggleFavorite={() => toggle.mutate(selected)} /> : <ProfilePlaceholder />}</div>}
+  </div>;
 }

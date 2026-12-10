@@ -185,6 +185,21 @@ test('real directory, persisted edit, favorites, scoped roles and photo validati
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Поиск по фото', exact: true })).toBeFocused();
   await page.goto('/employees');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const preview = page.getByRole('complementary', { name: 'Предпросмотр профиля' });
+  const employeeLink = page.locator('a.identity[href="' + profile + '"]');
+  await employeeLink.click();
+  await expect(employeeLink).toHaveAttribute('aria-current', 'true');
+  await expect(preview.getByRole('heading', { name: 'Проверочный Алексей' })).toBeVisible();
+  await expect(preview.getByRole('link', { name: 'Открыть профиль' })).toHaveAttribute('href', profile);
+  await preview.getByRole('button', { name: 'Журнал' }).click();
+  await expect(preview.getByText('Последнее изменение:', { exact: false })).toBeVisible();
+  await preview.getByRole('button', { name: 'О сотруднике' }).click();
+  await page.getByRole('navigation', { name: 'Отчёты' }).getByRole('link', { name: 'Аналитика' }).click();
+  await expect(page.getByRole('heading', { name: 'Активные сотрудники' })).toBeVisible();
+  await page.getByRole('link', { name: departmentName, exact: true }).click();
+  await expect(page).toHaveURL(/department_id=/);
+  await page.goto('/employees');
   mkdirSync(testInfo.outputDir, { recursive: true });
   for (const width of [1440, 1024, 768, 390, 360]) {
     await page.setViewportSize({ width, height: 900 });

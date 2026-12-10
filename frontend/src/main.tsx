@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Aperture, ArrowDownToLine, AudioLines, Building2, ChevronDown, ContactRound, Heart, LayoutGrid,
+  Aperture, ArrowDownToLine, AudioLines, Building2, ChartNoAxesColumnIncreasing, ChevronDown, ContactRound, Heart, LayoutGrid,
   LogOut, Search, Settings2, ShieldCheck, UsersRound,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -10,6 +10,7 @@ import { createBrowserRouter, Link, Navigate, NavLink, Route, RouterProvider, Ro
 import { api, APIError, isHR, roles, write } from './api';
 import type { Actor } from './api';
 import { Catalog } from './catalog';
+import { Analytics } from './analytics';
 import { EmployeeForm, Profile } from './employee';
 import { Organization, Accounts } from './organization';
 import { PhotoSearch } from './photos';
@@ -17,6 +18,7 @@ import { MeetingDetail, Meetings } from './meetings';
 import { Avatar, Brand, Dialog, ErrorBox, Field, Notifications, Skeleton } from './ui';
 import { ru } from './locales/ru';
 import './style.css';
+import './dashboard.css';
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 12_000, retry: false, refetchOnWindowFocus: false } },
@@ -93,7 +95,7 @@ function Shell({ actor }: { actor: Actor }) {
   const menuTrigger = useRef<HTMLElement>(null);
   const navigation = actor.role === 'admin' ? [...nav, { path: '/meetings', label: 'Встречи', short: 'Встречи', icon: AudioLines }] : nav;
   const active = navigation.find(item => loc.pathname.startsWith(item.path))?.label ??
-    (loc.pathname === '/accounts' ? ru.navigation.accounts : ru.navigation.settings);
+    (loc.pathname === '/accounts' ? ru.navigation.accounts : loc.pathname === '/analytics' ? 'Аналитика' : ru.navigation.settings);
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
@@ -138,6 +140,7 @@ function Shell({ actor }: { actor: Actor }) {
       <nav aria-label="Разделы справочника" className="section-nav">{navigation.map(({ icon: Icon, label, short, path }) =>
         <NavLink key={path} to={path} aria-label={label}><Icon size={18} /><span className="nav-full">{label}</span><span aria-hidden="true" className="nav-short">{short}</span></NavLink>)}
       </nav>
+      <nav aria-label="Отчёты" className="rail-reports"><NavLink to="/analytics"><ChartNoAxesColumnIncreasing size={18} /> Аналитика</NavLink></nav>
       <div className="rail-bottom"><nav aria-label="Управление">
         {actor.role === 'admin' && <NavLink to="/accounts"><ShieldCheck size={19} /><span>Учётные записи</span></NavLink>}
         <NavLink to="/settings"><Settings2 size={19} /><span>Настройки</span></NavLink>
@@ -153,6 +156,7 @@ function Shell({ actor }: { actor: Actor }) {
             <div className="menu glass"><p>{actor.email}</p>
               <Link to="/settings" onClick={() => { if (menu.current) menu.current.open = false; }}><Settings2 size={17} /> Настройки</Link>
               {actor.role === 'admin' && <Link to="/accounts" onClick={() => { if (menu.current) menu.current.open = false; }}><ShieldCheck size={17} /> Учётные записи</Link>}
+              <Link to="/analytics" onClick={() => { if (menu.current) menu.current.open = false; }}><ChartNoAxesColumnIncreasing size={17} /> Аналитика</Link>
               <button onClick={() => void logout()}><LogOut size={17} /> Выйти</button>
             </div>
           </details>
@@ -172,6 +176,7 @@ function Shell({ actor }: { actor: Actor }) {
             <Route path="/accounts" element={actor.role === 'admin' ? <Accounts /> : <Navigate to="/employees" replace />} />
             <Route path="/meetings" element={actor.role === 'admin' ? <Meetings /> : <Navigate to="/employees" replace />} />
             <Route path="/meetings/:id" element={actor.role === 'admin' ? <MeetingDetail /> : <Navigate to="/employees" replace />} />
+            <Route path="/analytics" element={<Analytics />} />
             <Route path="/settings" element={<Preferences actor={actor} />} />
             <Route path="*" element={<Navigate to="/employees" replace />} />
           </Routes>
@@ -194,7 +199,7 @@ function Shell({ actor }: { actor: Actor }) {
 }
 
 type PreferencesState = { theme: 'light' | 'dark' | 'system'; reducedMotion: boolean; solid: boolean };
-const defaults: PreferencesState = { theme: 'system', reducedMotion: false, solid: false };
+const defaults: PreferencesState = { theme: 'dark', reducedMotion: false, solid: false };
 function readPreferences(): PreferencesState {
   try {
     const value = JSON.parse(localStorage.getItem('directory-appearance') ?? 'null');
