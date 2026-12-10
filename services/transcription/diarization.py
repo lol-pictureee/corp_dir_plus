@@ -72,15 +72,16 @@ def align_segments(whisperx, source, aligner, metadata, audio):
 
 
 class SpeakerPipeline:
-    def __init__(self, token):
+    def __init__(self, token, offline=False):
         self.token = token
-        self.status = "idle" if token else "missing_token"
+        self.offline = offline
+        self.status = "idle" if token or offline else "missing_token"
         self._diarize = None
         self._alignment = None
         self._retry_after = 0.0
 
     def apply(self, path, segments, language):
-        if not segments or not self.token or time.monotonic() < self._retry_after:
+        if not segments or not (self.token or self.offline) or time.monotonic() < self._retry_after:
             return segments
         try:
             import whisperx
@@ -89,9 +90,12 @@ class SpeakerPipeline:
             # The upstream alignment warnings may include verbatim meeting text.
             logging.getLogger("whisperx.alignment").setLevel(logging.ERROR)
             if self._diarize is None:
-                self._diarize = DiarizationPipeline(token=self.token, device="cpu")
+                self._diarize = DiarizationPipeline(token=self.token or None, device="cpu")
             if self._alignment is None or self._alignment[0] != language:
-                self._alignment = (language, *whisperx.load_align_model(language_code=language, device="cpu"))
+                self._alignment = (
+                    language,
+                    *whisperx.load_align_model(language_code=language, device="cpu", model_cache_only=self.offline),
+                )
             _, aligner, metadata = self._alignment
             audio = whisperx.load_audio(path)
             source = [

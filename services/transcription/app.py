@@ -32,7 +32,10 @@ WHISPER_COMPUTE_TYPE = os.getenv(
 WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "5"))
 WHISPER_TMP_DIR = os.getenv("WHISPER_TMP_DIR", "/tmp/whisper")
 speaker_pipeline = (
-    SpeakerPipeline(os.getenv("HF_TOKEN", "").strip())
+    SpeakerPipeline(
+        os.getenv("HF_TOKEN", "").strip(),
+        offline=os.getenv("HF_HUB_OFFLINE") == "1",
+    )
     if os.getenv("WHISPERX_ENABLED") == "1"
     else None
 )

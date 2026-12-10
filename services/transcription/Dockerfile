@@ -31,6 +31,9 @@ RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu 
       torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 \
     && pip install --no-cache-dir -r requirements.txt -r requirements-whisperx.txt \
     && pip check
+# WhisperX uses Punkt for sentence boundaries, including when model weights are offline.
+RUN python -m nltk.downloader -d /usr/local/share/nltk_data punkt_tab \
+    && python -c "import nltk; nltk.data.find('tokenizers/punkt_tab/english/')"
 ENV WHISPERX_ENABLED=1
 COPY app.py diarization.py ./
 

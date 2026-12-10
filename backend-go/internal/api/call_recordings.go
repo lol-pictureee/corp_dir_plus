@@ -73,7 +73,7 @@ func (s *server) forwardCallRecording(c *gin.Context) {
 		view = "organizer"
 	}
 	switch c.Request.Method + ":" + action {
-	case "GET:detail", "GET:audio", "POST:publish", "POST:retry", "DELETE:item":
+	case "GET:detail", "GET:audio", "GET:export", "POST:publish", "POST:retry", "DELETE:item":
 		if view != "organizer" {
 			forbidden(c)
 			return
@@ -102,6 +102,12 @@ func (s *server) sendCallRecording(c *gin.Context, path, view string, importBody
 	}
 	req.Header.Set("Authorization", "Bearer "+s.cfg.Calls.importKey)
 	req.Header.Set("X-Call-Recording-View", view)
+	if c.Param("action") == "export" {
+		if c.Query("format") == "markdown" {
+			req.URL.RawQuery = "format=markdown"
+		}
+		c.Header("Cache-Control", "no-store")
+	}
 	if importBody {
 		req.ContentLength = c.Request.ContentLength
 		req.Header.Set("Content-Type", "audio/mp4")

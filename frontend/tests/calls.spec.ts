@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 import type { BrowserContext, Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ const origin = process.env.TEST_ORIGIN ?? setting('APP_ORIGIN') ?? 'http://local
 const headers = { Origin: origin };
 const shareCheck = process.env.CALLS_E2E_SHARE === '1';
 const recordingAudio = process.env.CALLS_E2E_RECORDING_WAV;
+const inviteeAudio = process.env.CALLS_E2E_INVITEE_WAV;
 const shareFixtureTitle = 'Corp Calls Share Fixture';
 const mediaArgs = [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
@@ -67,7 +68,13 @@ async function receivedPackets(room: Awaited<ReturnType<typeof joinRoom>>, kind:
 test('закрытый созвон и посещаемость с двух браузерных сессий', async ({ browser, page }) => {
   test.skip(process.env.CALLS_E2E !== '1', 'Требуется запущенный профиль calls');
   test.setTimeout(recordingAudio ? 1150000 : 180000);
-  const invitee = await browser.newContext({ baseURL: origin, permissions: ['microphone', 'camera'] });
+  if (inviteeAudio && !recordingAudio) throw new Error('Для двух голосов нужны оба тестовых WAV');
+  const secondBrowser = inviteeAudio ? await chromium.launch({
+    channel: process.env.PLAYWRIGHT_CHANNEL,
+    args: mediaArgs.map(arg => arg.startsWith('--use-file-for-fake-audio-capture=')
+      ? '--use-file-for-fake-audio-capture=' + inviteeAudio : arg),
+  }) : undefined;
+  const invitee = await (secondBrowser ?? browser).newContext({ baseURL: origin, permissions: ['microphone', 'camera'] });
   const outsider = await browser.newContext({ baseURL: origin });
   await page.context().grantPermissions(['microphone', 'camera']);
   await observeMedia(page.context());
@@ -160,6 +167,7 @@ test('закрытый созвон и посещаемость с двух бр
         .or(organizerRoom.getByRole('menuitem', { name: recordLabel }))
         .or(organizerRoom.getByText(recordLabel)).first();
       const openRecording = async () => {
+        await page.bringToFront();
         await organizerRoom.locator('body').hover({ position: { x: 120, y: 220 }, timeout: 5000 });
         if (!(await recordingControl.isVisible())) {
           await organizerRoom.getByRole('button', { name: 'More actions', exact: true }).click({ timeout: 10000 });
@@ -167,16 +175,41 @@ test('закрытый созвон и посещаемость с двух бр
         await recordingControl.click({ timeout: 10000 });
       };
       await openRecording();
-      await organizerRoom.getByTestId('recordingDialog.startRecording').click({ timeout: 10000 });
-      await expect(invitedRoom.getByText(/recording started|started the recording|meeting is being recorded/i).first())
-        .toBeVisible({ timeout: 90000 });
+      await organizerRoom.getByTestId('recordingDialog.startRecording').press('Enter', { timeout: 10000 });
+      const recordingState = async (room: typeof invitedRoom) => room.locator('body').evaluate(() => {
+        const app = (window as unknown as { APP?: { store?: { getState(): Record<string, any> } } }).APP;
+        const state = app?.store?.getState()['features/recording'];
+        return (state?.sessionDatas ?? []).map(({ mode, status }: { mode: string; status: string }) => ({ mode, status }));
+      });
+      // Unlike the notification toast, the file-recording session is persistent.
+      try {
+        await expect.poll(() => recordingState(invitedRoom), { timeout: 30000 })
+          .toContainEqual({ mode: 'file', status: 'on' });
+      } catch (error) {
+        console.log('Recording sessions (organizer / invitee): ' +
+          JSON.stringify([await recordingState(organizerRoom), await recordingState(invitedRoom)]));
+        throw error;
+      }
       const beforeSpeech = await receivedPackets(invitedRoom, 'audio');
       await organizerRoom.getByRole('button', { name: /unmute/i }).first().click();
       await expect.poll(() => receivedPackets(invitedRoom, 'audio'), { timeout: 25000 }).toBeGreaterThan(beforeSpeech + 20);
-      // The pinned local browser repeats the ~16 s WAV, so record at least two cycles.
-      await new Promise(resolve => setTimeout(resolve, 35000));
+      if (inviteeAudio) {
+        await new Promise(resolve => setTimeout(resolve, 20000));
+        await organizerRoom.getByRole('button', { name: /^mute/i }).first().click();
+        const beforeInvitee = await receivedPackets(organizerRoom, 'audio');
+        await invitedPage.bringToFront();
+        await invitedRoom.getByRole('button', { name: 'Unmute microphone', exact: true }).press('Enter');
+        await expect(invitedRoom.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
+        await expect.poll(() => receivedPackets(organizerRoom, 'audio'), { timeout: 25000 })
+          .toBeGreaterThan(beforeInvitee + 20);
+        await new Promise(resolve => setTimeout(resolve, 20000));
+        await invitedRoom.getByRole('button', { name: 'Mute microphone', exact: true }).press('Enter');
+      } else {
+        // The local browser repeats the ~16 s WAV; record at least two cycles.
+        await new Promise(resolve => setTimeout(resolve, 35000));
+      }
       await openRecording();
-      await organizerRoom.getByTestId('recordingDialog.stopRecording').click({ timeout: 10000 });
+      await organizerRoom.getByTestId('recordingDialog.stopRecording').press('Enter', { timeout: 10000 });
       console.log('Jibri recording stopped after the synthetic speech fixture');
       const archive = '/api/calls/' + callID + '/recordings';
       const recordings = async () => {
@@ -187,7 +220,7 @@ test('закрытый созвон и посещаемость с двух бр
       await expect.poll(async () => (await recordings()).length, { timeout: 100000 }).toBe(1);
       const [recording] = await recordings();
       const path = archive + '/' + recording.id;
-      console.log('Jibri audio imported as recording ' + recording.id);
+      console.log('Jibri audio imported as recording ' + recording.id + ', call ' + callID);
       expect((await page.request.get('/api/meetings/' + recording.id)).status()).toBe(404);
       expect((await outsider.request.get(archive)).status()).toBe(404);
       expect(await (await invitee.request.get(archive)).json()).toEqual([]);
@@ -202,10 +235,36 @@ test('закрытый созвон и посещаемость с двух бр
       const detail = await result.json();
       expect(detail.segments.map((seg: { text: string }) => seg.text).join(' ')).toMatch(/демонстрац|макет|оборудован/i);
       expect(detail.summary.summary).toBeTruthy();
+      if (inviteeAudio) {
+        const segments = detail.segments as { text: string; speaker: string | null }[];
+        const labels = (pattern: RegExp) => new Set(segments
+          .filter(seg => seg.speaker && pattern.test(seg.text)).map(seg => seg.speaker));
+        const first = labels(/макет|демонстрац/i);
+        const second = labels(/оборудован|микрофон|поставк/i);
+        console.log('Реплики: ' + JSON.stringify(segments));
+        expect(first.size).toBe(1);
+        expect(second.size).toBe(1);
+        expect([...first]).not.toEqual([...second]);
+        const md = await page.request.get(path + '/export?format=markdown');
+        expect(md.status()).toBe(200);
+        expect(md.headers()['content-disposition']).toMatch(/attachment.*\.md"/);
+        expect(md.headers()['cache-control']).toBe('no-store');
+        const markdown = await md.text();
+        expect(markdown).toContain(String([...first][0]));
+        expect(markdown).toContain(String([...second][0]));
+        const json = await page.request.get(path + '/export?format=json');
+        expect(json.status()).toBe(200);
+        expect(json.headers()['content-disposition']).toMatch(/attachment.*\.json"/);
+        expect(await json.json()).toEqual(detail.summary);
+      }
       expect((await page.request.post(path + '/publish', { headers })).status()).toBe(204);
       expect((await invitee.request.get(path + '/protocol')).status()).toBe(200);
       expect((await invitee.request.get(path + '/audio')).status()).toBe(403);
       expect((await outsider.request.get(path + '/protocol')).status()).toBe(404);
+      if (inviteeAudio) {
+        expect((await invitee.request.get(path + '/export?format=markdown')).status()).toBe(403);
+        expect((await outsider.request.get(path + '/export?format=json')).status()).toBe(404);
+      }
       console.log('Whisper transcript and Gemma protocol verified; publication respected access rules');
     }
     await invitedRoom.getByRole('button', { name: hangUp }).first().click();
@@ -220,6 +279,7 @@ test('закрытый созвон и посещаемость с двух бр
     expect((await invitee.request.post('/api/calls/' + callID + '/join', { headers })).status()).toBe(409);
   } finally {
     await Promise.all([invitee.close(), outsider.close()]);
+    await secondBrowser?.close();
     if (callID) await page.request.post('/api/calls/' + callID + '/end', { headers });
     for (const { id, email } of created) {
       await page.request.patch('/api/users/' + id, { headers, data: { email, role: 'employee', is_active: false } });

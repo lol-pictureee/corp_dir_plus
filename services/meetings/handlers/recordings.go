@@ -166,6 +166,12 @@ func (h *Handler) callRecording(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "GET:detail":
 		h.GetMeeting(w, r)
+	case "GET:export":
+		if item.Status != "completed" {
+			http.NotFound(w, r)
+			return
+		}
+		h.ExportSummary(w, r)
 	case "GET:protocol":
 		summary, err := h.store.GetSummary(ctx, id)
 		if err != nil {

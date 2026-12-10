@@ -59,6 +59,10 @@ function RecordingDetail({ row, path, organizer, close }: {
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
     {organizer && <div className="call-actions">
       <a className="button" href={'/api' + url + '/audio'} download>Скачать аудио</a>
+      {row.status === 'completed' && <>
+        <a className="button" href={'/api' + url + '/export?format=markdown'} download>Markdown</a>
+        <a className="button" href={'/api' + url + '/export?format=json'} download>JSON</a>
+      </>}
       {row.status === 'completed' && !row.published_at &&
         <button className="button primary" onClick={() => setConfirmation('publish')}>Опубликовать протокол</button>}
       {row.status === 'error' && !row.published_at &&

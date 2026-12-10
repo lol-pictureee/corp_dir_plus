@@ -62,6 +62,10 @@ class SpeakerTurnsTest(unittest.TestCase):
         self.assertEqual(pipeline.status, "missing_token")
         self.assertIs(pipeline.apply("/not-opened.wav", source, "ru"), source)
 
+    def test_explicit_offline_mode_allows_cached_models_without_token(self):
+        pipeline = SpeakerPipeline("", offline=True)
+        self.assertEqual(pipeline.status, "idle")
+
 
 if __name__ == "__main__":
     unittest.main()
