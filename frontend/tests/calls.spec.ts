@@ -8,15 +8,17 @@ const setting = (key: string) => process.env[key] ?? dotenv.match(new RegExp('^'
 const origin = process.env.TEST_ORIGIN ?? setting('APP_ORIGIN') ?? 'http://localhost:8088';
 const headers = { Origin: origin };
 const shareCheck = process.env.CALLS_E2E_SHARE === '1';
+const recordingAudio = process.env.CALLS_E2E_RECORDING_WAV;
 const shareFixtureTitle = 'Corp Calls Share Fixture';
 const mediaArgs = [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
   ...(process.env.CALLS_TEST_LOOPBACK === '1' ? ['--allow-loopback-in-peer-connection'] : []),
   ...(shareCheck ? ['--auto-select-tab-capture-source-by-title=' + shareFixtureTitle] : []),
+  ...(recordingAudio ? ['--use-file-for-fake-audio-capture=' + recordingAudio] : []),
 ];
 test.use({ launchOptions: { args: mediaArgs } });
 const hangUp = /leave|hang up|покинуть|завершить/i;
-const mediaCheck = shareCheck || process.env.CALLS_E2E_MEDIA === '1';
+const mediaCheck = shareCheck || Boolean(recordingAudio) || process.env.CALLS_E2E_MEDIA === '1';
 
 async function observeMedia(context: BrowserContext) {
   if (!mediaCheck) return;
@@ -64,7 +66,7 @@ async function receivedPackets(room: Awaited<ReturnType<typeof joinRoom>>, kind:
 
 test('закрытый созвон и посещаемость с двух браузерных сессий', async ({ browser, page }) => {
   test.skip(process.env.CALLS_E2E !== '1', 'Требуется запущенный профиль calls');
-  test.setTimeout(180000);
+  test.setTimeout(recordingAudio ? 1150000 : 180000);
   const invitee = await browser.newContext({ baseURL: origin, permissions: ['microphone', 'camera'] });
   const outsider = await browser.newContext({ baseURL: origin });
   await page.context().grantPermissions(['microphone', 'camera']);
@@ -146,6 +148,65 @@ test('закрытый созвон и посещаемость с двух бр
       } finally {
         await fixtureTab.close();
       }
+    }
+    if (recordingAudio) {
+      await expect.poll(() => organizerRoom.locator('body').evaluate(() => {
+        const app = (window as unknown as { APP?: { store?: { getState(): Record<string, any> } } }).APP;
+        const user = app?.store?.getState()['features/base/participants']?.local;
+        return user?.role === 'moderator' && String(user?.features?.recording) === 'true';
+      }), { timeout: 15000 }).toBe(true);
+      const recordLabel = /^(record(?: and transcribe|ing)?|start recording|stop recording)$/i;
+      const recordingControl = organizerRoom.getByRole('button', { name: recordLabel })
+        .or(organizerRoom.getByRole('menuitem', { name: recordLabel }))
+        .or(organizerRoom.getByText(recordLabel)).first();
+      const openRecording = async () => {
+        await organizerRoom.locator('body').hover({ position: { x: 120, y: 220 }, timeout: 5000 });
+        if (!(await recordingControl.isVisible())) {
+          await organizerRoom.getByRole('button', { name: 'More actions', exact: true }).click({ timeout: 10000 });
+        }
+        await recordingControl.click({ timeout: 10000 });
+      };
+      await openRecording();
+      await organizerRoom.getByTestId('recordingDialog.startRecording').click({ timeout: 10000 });
+      await expect(invitedRoom.getByText(/recording started|started the recording|meeting is being recorded/i).first())
+        .toBeVisible({ timeout: 90000 });
+      const beforeSpeech = await receivedPackets(invitedRoom, 'audio');
+      await organizerRoom.getByRole('button', { name: /unmute/i }).first().click();
+      await expect.poll(() => receivedPackets(invitedRoom, 'audio'), { timeout: 25000 }).toBeGreaterThan(beforeSpeech + 20);
+      // The pinned local browser repeats the ~16 s WAV, so record at least two cycles.
+      await new Promise(resolve => setTimeout(resolve, 35000));
+      await openRecording();
+      await organizerRoom.getByTestId('recordingDialog.stopRecording').click({ timeout: 10000 });
+      console.log('Jibri recording stopped after the synthetic speech fixture');
+      const archive = '/api/calls/' + callID + '/recordings';
+      const recordings = async () => {
+        const reply = await page.request.get(archive);
+        expect(reply.status()).toBe(200);
+        return reply.json() as Promise<{ id: number; status: string }[]>;
+      };
+      await expect.poll(async () => (await recordings()).length, { timeout: 100000 }).toBe(1);
+      const [recording] = await recordings();
+      const path = archive + '/' + recording.id;
+      console.log('Jibri audio imported as recording ' + recording.id);
+      expect((await page.request.get('/api/meetings/' + recording.id)).status()).toBe(404);
+      expect((await outsider.request.get(archive)).status()).toBe(404);
+      expect(await (await invitee.request.get(archive)).json()).toEqual([]);
+      expect((await invitee.request.get(path + '/audio')).status()).toBe(403);
+      expect((await invitee.request.get(path + '/protocol')).status()).toBe(404);
+      expect((await page.request.get(path + '/audio', { headers: { Range: 'bytes=0-63' } })).status()).toBe(206);
+      await expect.poll(async () => (await recordings())[0]?.status, {
+        timeout: 950000, intervals: [1000, 3000, 8000],
+      }).toMatch(/^(completed|error)$/);
+      expect((await recordings())[0]?.status).toBe('completed');
+      const result = await page.request.get(path + '/detail');
+      const detail = await result.json();
+      expect(detail.segments.map((seg: { text: string }) => seg.text).join(' ')).toMatch(/демонстрац|макет|оборудован/i);
+      expect(detail.summary.summary).toBeTruthy();
+      expect((await page.request.post(path + '/publish', { headers })).status()).toBe(204);
+      expect((await invitee.request.get(path + '/protocol')).status()).toBe(200);
+      expect((await invitee.request.get(path + '/audio')).status()).toBe(403);
+      expect((await outsider.request.get(path + '/protocol')).status()).toBe(404);
+      console.log('Whisper transcript and Gemma protocol verified; publication respected access rules');
     }
     await invitedRoom.getByRole('button', { name: hangUp }).first().click();
     await invitedPage.getByRole('button', { name: 'Закрыть окно созвона' }).click();

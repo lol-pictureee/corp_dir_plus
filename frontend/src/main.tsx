@@ -15,7 +15,7 @@ import { EmployeeForm, Profile } from './employee';
 import { Organization, Accounts } from './organization';
 import { PhotoSearch } from './photos';
 import { MeetingDetail, Meetings } from './meetings';
-import { CallDetail, Calls, MeetingNav } from './calls';
+import { CallDetail, Calls, CallWindow, MeetingNav } from './calls';
 import { Avatar, Brand, Dialog, ErrorBox, Field, Notifications, Skeleton } from './ui';
 import { ru } from './locales/ru';
 import './style.css';
@@ -177,6 +177,7 @@ function Shell({ actor }: { actor: Actor }) {
             <Route path="/accounts" element={actor.role === 'admin' ? <Accounts /> : <Navigate to="/employees" replace />} />
             <Route path="/meetings" element={<Calls actor={actor} />} />
             <Route path="/meetings/calls/:id" element={<CallDetail key={loc.pathname} actor={actor} />} />
+            <Route path="/meetings/calls/:id/open" element={<CallWindow />} />
             <Route path="/meetings/archive" element={actor.role === 'admin' ? <>
               <MeetingNav archive /><Meetings />
             </> : <Navigate to="/meetings" replace />} />

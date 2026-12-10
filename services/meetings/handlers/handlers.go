@@ -27,19 +27,21 @@ const maxUploadSize = 200 * 1024 * 1024 // 200 MB
 
 // Handler holds dependencies for HTTP request handling.
 type Handler struct {
-	store      *store.Store
-	whisper    *client.WhisperClient
-	ollama     *client.OllamaClient
-	uploadsDir string
+	store        *store.Store
+	whisper      *client.WhisperClient
+	ollama       *client.OllamaClient
+	uploadsDir   string
+	importSecret string
 }
 
 // NewHandler creates a new Handler from environment configuration.
 func NewHandler(s *store.Store) *Handler {
 	return &Handler{
-		store:      s,
-		whisper:    client.NewWhisperClient(),
-		ollama:     client.NewOllamaClient(),
-		uploadsDir: getEnvOrDefault("GO_UPLOADS_DIR", "/data/uploads"),
+		store:        s,
+		whisper:      client.NewWhisperClient(),
+		ollama:       client.NewOllamaClient(),
+		uploadsDir:   getEnvOrDefault("GO_UPLOADS_DIR", "/data/uploads"),
+		importSecret: os.Getenv("CALLS_IMPORT_SECRET"),
 	}
 }
 

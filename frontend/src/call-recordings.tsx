@@ -1,0 +1,88 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { api, write } from './api';
+import type { Detail, Protocol, Status } from './meetings';
+import { ProtocolView, statusLabels, timestamp } from './meetings';
+import { Dialog, ErrorBox, Skeleton } from './ui';
+
+type Recording = { id: number; status: Status; created_at: string; published_at: string | null };
+const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
+
+export function CallRecordings({ path, organizer }: { path: string; organizer: boolean }) {
+  const [selected, setSelected] = useState<number>();
+  const url = path + '/recordings';
+  const query = useQuery({ queryKey: ['call-recordings', path], queryFn: ({ signal }) => api<Recording[]>(url, { signal }),
+    refetchInterval: organizer ? 4000 : 12000 });
+  const current = query.data?.find(row => row.id === selected);
+  return <section className="surface call-notice" aria-label="Записи и протоколы">
+    <h2>Записи и протоколы</h2>
+    <ErrorBox error={query.error} retry={() => void query.refetch()} />
+    {query.isPending && <Skeleton />}
+    {query.data?.length === 0 && <p className="muted">{organizer
+      ? 'После остановки записи в Jitsi здесь появится аудио. Расшифровка и протокол запустятся автоматически.'
+      : 'Организатор ещё не опубликовал протокол.'}</p>}
+    {query.data?.map(row => <div className="call-row" key={row.id}>
+      <button className="button" aria-expanded={row.id === selected} onClick={() => setSelected(row.id === selected ? undefined : row.id)}>
+        {date.format(new Date(row.created_at))}
+      </button>
+      <span className="muted">{row.published_at ? 'Протокол опубликован' : statusLabels[row.status]}</span>
+    </div>)}
+    {current && <RecordingDetail key={current.id} row={current} path={url} organizer={organizer}
+      close={() => setSelected(undefined)} />}
+  </section>;
+}
+
+function RecordingDetail({ row, path, organizer, close }: {
+  row: Recording; path: string; organizer: boolean; close: () => void;
+}) {
+  const [confirmation, setConfirmation] = useState<'publish' | 'item'>();
+  const query = useQueryClient();
+  const url = path + '/' + row.id;
+  const detail = useQuery({ queryKey: ['call-recording-detail', url],
+    queryFn: ({ signal }) => api<Detail>(url + '/detail', { signal }),
+    enabled: organizer, refetchInterval: 4000 });
+  const published = useQuery({ queryKey: ['call-recording-protocol', url],
+    queryFn: ({ signal }) => api<Protocol>(url + '/protocol', { signal }), enabled: !organizer });
+  const action = useMutation({
+    mutationFn: (command: 'publish' | 'retry' | 'item') =>
+      write(url + '/' + command, command === 'item' ? 'DELETE' : 'POST'),
+    onSuccess: async (_data, command) => {
+      setConfirmation(undefined);
+      if (command === 'item') close();
+      await query.invalidateQueries({ queryKey: ['call-recordings'] });
+      if (command !== 'item') await detail.refetch();
+    },
+  });
+  const protocol = organizer ? detail.data?.summary : published.data;
+  const busy = row.status === 'transcribing' || row.status === 'analyzing';
+  return <div className="call-notice">
+    <ErrorBox error={detail.error ?? published.error ?? action.error} />
+    {organizer && <div className="call-actions">
+      <a className="button" href={'/api' + url + '/audio'} download>Скачать аудио</a>
+      {row.status === 'completed' && !row.published_at &&
+        <button className="button primary" onClick={() => setConfirmation('publish')}>Опубликовать протокол</button>}
+      {row.status === 'error' && !row.published_at &&
+        <button className="button" disabled={action.isPending} onClick={() => action.mutate('retry')}>Повторить обработку</button>}
+      <button className="button" disabled={busy} onClick={() => setConfirmation('item')}>Удалить запись</button>
+    </div>}
+    {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
+    {protocol && <ProtocolView protocol={protocol} />}
+    {organizer && !!detail.data?.segments?.length && <details className="meeting-transcript">
+      <summary>Расшифровка</summary>
+      <ol>{detail.data.segments.map((seg, index) => <li key={index}><time>{timestamp(seg.start_time)}</time><p>{seg.text}</p></li>)}</ol>
+    </details>}
+    {confirmation && <Dialog title={confirmation === 'publish' ? 'Опубликовать протокол?' : 'Удалить запись?'}
+      close={() => setConfirmation(undefined)}>
+      <p>{confirmation === 'publish'
+        ? 'Приглашённые смогут прочитать протокол. Аудио и расшифровка останутся доступны только организатору.'
+        : 'Аудио, расшифровка и протокол будут удалены из приложения. Это действие нельзя отменить.'}</p>
+      <ErrorBox error={action.error} />
+      <div className="call-actions">
+        <button className="button primary" disabled={action.isPending} onClick={() => action.mutate(confirmation)}>
+          {confirmation === 'publish' ? 'Опубликовать' : 'Удалить'}
+        </button>
+        <button className="button" onClick={() => setConfirmation(undefined)}>Отмена</button>
+      </div>
+    </Dialog>}
+  </div>;
+}

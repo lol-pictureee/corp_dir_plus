@@ -1,0 +1,7 @@
+FROM ghcr.io/jitsi/jibri:stable-11509-2
+USER root
+# Metaconfig debugging can print the recorder credentials at FINE level.
+RUN sed -i 's/^org\.jitsi\.level = FINE$/org.jitsi.level = INFO/; s/\.level = FINE$/.level = INFO/' /defaults/logging.properties
+USER s6
+COPY --chmod=0755 finalize-recording.sh /opt/corp/finalize-recording.sh
+COPY import-recordings.py /opt/corp/import-recordings.py

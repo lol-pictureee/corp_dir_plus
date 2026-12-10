@@ -23,13 +23,14 @@ const callXMPPDomain = "meet.jitsi"
 const callTokenLifetime = 2 * time.Minute
 
 type callConfig struct {
-	origin, signingKey, attendanceKey string
+	origin, signingKey, attendanceKey, importKey string
 }
 
 func loadCallConfig() (callConfig, error) {
 	cfg := callConfig{
 		origin: os.Getenv("CALLS_JITSI_ORIGIN"), signingKey: os.Getenv("CALLS_JWT_SECRET"),
 		attendanceKey: os.Getenv("CALLS_ATTENDANCE_SECRET"),
+		importKey:     os.Getenv("CALLS_IMPORT_SECRET"),
 	}
 	if cfg.origin == "" {
 		return callConfig{}, nil
@@ -46,6 +47,9 @@ func loadCallConfig() (callConfig, error) {
 	if len(cfg.signingKey) < 32 || len(cfg.attendanceKey) < 32 || cfg.signingKey == cfg.attendanceKey {
 		return callConfig{}, errors.New("calls require distinct signing and attendance secrets of at least 32 bytes")
 	}
+	if cfg.importKey != "" && (len(cfg.importKey) < 32 || cfg.importKey == cfg.signingKey || cfg.importKey == cfg.attendanceKey) {
+		return callConfig{}, errors.New("recording importer requires a separate secret of at least 32 bytes")
+	}
 	return cfg, nil
 }
 
@@ -57,6 +61,10 @@ func (s *server) registerCalls(a *gin.RouterGroup) {
 	g.POST("/:id/join", s.joinCall)
 	g.POST("/:id/end", s.endCall)
 	g.GET("/:id/attendance", s.callAttendance)
+	g.GET("/:id/recordings", s.listCallRecordings)
+	g.GET("/:id/recordings/:recording/:action", s.forwardCallRecording)
+	g.POST("/:id/recordings/:recording/:action", s.forwardCallRecording)
+	g.DELETE("/:id/recordings/:recording/:action", s.forwardCallRecording)
 }
 
 type call struct {
@@ -182,7 +190,10 @@ func (s *server) visibleCall(c *gin.Context) (call, bool) {
 
 func (s *server) getCall(c *gin.Context) {
 	if m, ok := s.visibleCall(c); ok {
-		c.JSON(200, m)
+		c.JSON(200, struct {
+			call
+			RecordingEnabled bool `json:"recording_enabled"`
+		}{call: m, RecordingEnabled: s.cfg.Calls.importKey != ""})
 	}
 }
 
@@ -223,7 +234,10 @@ func (cfg callConfig) joinToken(now time.Time, room, userID, name string, modera
 	body, err := json.Marshal(gin.H{
 		"iss": callAppID, "aud": callAppID, "sub": callXMPPDomain, "room": room,
 		"exp": now.Add(callTokenLifetime).Unix(), "nbf": now.Add(-10 * time.Second).Unix(),
-		"context": gin.H{"user": gin.H{"id": userID, "name": name, "moderator": moderator}},
+		"context": gin.H{
+			"user":     gin.H{"id": userID, "name": name, "moderator": moderator},
+			"features": gin.H{"recording": moderator && cfg.importKey != ""},
+		},
 	})
 	if err != nil {
 		return "", err

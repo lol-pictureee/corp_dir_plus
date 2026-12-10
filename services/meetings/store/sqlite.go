@@ -82,6 +82,13 @@ func (s *Store) migrate(ctx context.Context) error {
 		meeting_id INTEGER PRIMARY KEY,
 		filename TEXT NOT NULL
 	);
+	CREATE TABLE IF NOT EXISTS recording_imports (
+		source_id TEXT PRIMARY KEY,
+		call_id TEXT NOT NULL,
+		meeting_id INTEGER NOT NULL UNIQUE,
+		published_at TEXT
+	);
+	CREATE INDEX IF NOT EXISTS idx_recording_imports_call ON recording_imports(call_id,meeting_id);
 	UPDATE meetings SET status='error',error_message='Processing interrupted'
 	WHERE status IN ('transcribing','analyzing');
 	`
@@ -92,7 +99,8 @@ func (s *Store) migrate(ctx context.Context) error {
 // ClaimProcessing atomically reserves a meeting for one worker.
 func (s *Store) ClaimProcessing(ctx context.Context, id int64) error {
 	result, err := s.db.ExecContext(ctx, `UPDATE meetings SET status='transcribing',error_message=NULL
-		WHERE id=? AND status NOT IN ('transcribing','analyzing')`, id)
+		WHERE id=? AND status NOT IN ('transcribing','analyzing')
+		AND NOT EXISTS (SELECT 1 FROM recording_imports r WHERE r.meeting_id=meetings.id AND r.published_at IS NOT NULL)`, id)
 	if err != nil {
 		return err
 	}
@@ -345,7 +353,9 @@ func (s *Store) ListMeetings(ctx context.Context, limit, offset int) ([]models.M
 		limit = 50
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT id, filename, original_name, size_bytes, status,
-		error_message, created_at, updated_at FROM meetings ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, limit, offset)
+		error_message, created_at, updated_at FROM meetings
+		WHERE NOT EXISTS (SELECT 1 FROM recording_imports r WHERE r.meeting_id=meetings.id)
+		ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, limit, offset)
 	if err != nil {
 		return nil, err
 	}

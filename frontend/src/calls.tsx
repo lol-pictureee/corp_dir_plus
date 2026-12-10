@@ -1,18 +1,44 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, AudioLines, UsersRound, Video } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams } from 'react-router-dom';
 import { api, isHR, write } from './api';
 import type { Actor } from './api';
 import { Dialog, ErrorBox, Skeleton } from './ui';
+import { CallRecordings } from './call-recordings';
 import './calls.css';
 
-type Call = { id: string; title: string; organizer_id: string; created_at: string; ended_at: string | null };
+type Call = { id: string; title: string; organizer_id: string; created_at: string; ended_at: string | null; recording_enabled?: boolean };
 type CallList = { calls: Call[]; conference_enabled: boolean };
 type Admission = { origin: string; room: string; token: string };
 type Presence = { user_id: string; email: string; joined_at: string; left_at: string | null };
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 const displayDate = (value: string) => date.format(new Date(value));
+
+async function admit(path: string, signal?: AbortSignal) {
+  const admission = await api<Admission>(path + '/join', { method: 'POST', signal });
+  const url = new URL('/' + encodeURIComponent(admission.room), admission.origin);
+  url.searchParams.set('jwt', admission.token);
+  url.hash = 'config.startWithAudioMuted=true&config.startWithVideoMuted=true';
+  return url.href;
+}
+
+export function CallWindow() {
+  const { id } = useParams();
+  const [error, setError] = useState<unknown>(null);
+  useEffect(() => {
+    const request = new AbortController();
+    void admit('/calls/' + id, request.signal).then(source => {
+      if (!request.signal.aborted) window.location.replace(source);
+    }).catch(err => { if (!request.signal.aborted) setError(err); });
+    return () => request.abort();
+  }, [id]);
+  return <section className="surface call-notice">
+    <h1>Подключение к комнате</h1>
+    {error ? <ErrorBox error={error} /> : <p>Получаем доступ к закрытому созвону…</p>}
+    <Link to={'/meetings/calls/' + id}>К карточке встречи</Link>
+  </section>;
+}
 
 export function MeetingNav({ archive }: { archive: boolean }) {
   return <nav className="call-nav" aria-label="Разделы встреч">
@@ -100,13 +126,7 @@ export function CallDetail({ actor }: { actor: Actor }) {
     enabled: attendance && isOrganizer, refetchInterval: attendance ? 5000 : false,
   });
   const join = useMutation({
-    mutationFn: async () => {
-      const admission = await write<Admission>(path + '/join', 'POST');
-      const url = new URL('/' + encodeURIComponent(admission.room), admission.origin);
-      url.searchParams.set('jwt', admission.token);
-      url.hash = 'config.startWithAudioMuted=true&config.startWithVideoMuted=true';
-      return url.href;
-    },
+    mutationFn: () => admit(path),
     onSuccess: source => { setFrame(source); join.reset(); },
   });
   const end = useMutation({
@@ -129,11 +149,17 @@ export function CallDetail({ actor }: { actor: Actor }) {
           {open && !frame && <button className="button primary" disabled={join.isPending} onClick={() => join.mutate()}>
             <Video size={18} /> Подключиться
           </button>}
+          {open && <Link className="button" to={'/meetings/calls/' + id + '/open'} target="_blank" rel="noopener noreferrer">
+            Открыть в отдельной вкладке
+          </Link>}
           {frame && <button className="button" onClick={() => setFrame('')}>Закрыть окно созвона</button>}
           {isOrganizer && open && <button className="button" onClick={() => setConfirmEnd(true)}>Закрыть вход</button>}
         </div>
       </div>
       <ErrorBox error={join.error} />
+      {detail.data.recording_enabled && open && <p className="muted call-frame-guide">
+        Запись выключена по умолчанию. Если организатор запустит её, Jitsi покажет уведомление участникам.
+      </p>}
       {frame && open && <>
         <p className="muted call-frame-guide">Чтобы выйти из разговора, нажмите красную кнопку внутри комнаты.</p>
         <iframe className="call-frame" title="Комната встречи" src={frame} allowFullScreen
@@ -154,6 +180,7 @@ export function CallDetail({ actor }: { actor: Actor }) {
           </ul> : <p className="muted">Посещение не подтверждено: сервер ещё не зарегистрировал вход.</p>)}
         </>}
       </section>}
+      {detail.data.recording_enabled && <CallRecordings path={path} organizer={isOrganizer} />}
     </>}
     {confirmEnd && <Dialog title="Закрыть вход во встречу?" close={() => setConfirmEnd(false)}>
       <p>Новые подключения из справочника станут недоступны. Если нужно завершить текущий разговор для всех, сначала воспользуйтесь командой Jitsi в комнате.</p>

@@ -5,7 +5,7 @@ $current = if ($existing) { [System.IO.File]::ReadAllText($file) } else { '' }
 
 $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
 try {
-    $lines = @(foreach ($name in 'CALLS_JWT_SECRET', 'CALLS_ATTENDANCE_SECRET', 'CALLS_JICOFO_PASSWORD', 'CALLS_JVB_PASSWORD', 'CALLS_TURN_SECRET') {
+    $lines = @(foreach ($name in 'CALLS_JWT_SECRET', 'CALLS_ATTENDANCE_SECRET', 'CALLS_JICOFO_PASSWORD', 'CALLS_JVB_PASSWORD', 'CALLS_TURN_SECRET', 'CALLS_JIBRI_PASSWORD', 'CALLS_RECORDER_PASSWORD', 'CALLS_IMPORT_SECRET') {
         if ($current -match "(?m)^${name}=") { continue }
         $bytes = New-Object byte[] 32
         $rng.GetBytes($bytes)

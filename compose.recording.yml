@@ -1,0 +1,72 @@
+services:
+  backend:
+    environment:
+      CALLS_IMPORT_SECRET: ${CALLS_IMPORT_SECRET:?Run deploy/setup-calls.ps1}
+    networks: [data, web, meetings, call-events, recording-import]
+  meetings:
+    environment:
+      CALLS_IMPORT_SECRET: ${CALLS_IMPORT_SECRET:?Run deploy/setup-calls.ps1}
+
+  jitsi-web:
+    environment:
+      ENABLE_RECORDING: "1"
+      ENABLE_FILE_RECORDING_SERVICE: "1"
+      DISABLE_LOCAL_RECORDING: "1"
+      XMPP_RECORDER_DOMAIN: hidden.meet.jitsi
+  jitsi-prosody:
+    environment:
+      ENABLE_RECORDING: "1"
+      JIBRI_XMPP_PASSWORD: ${CALLS_JIBRI_PASSWORD:?Run deploy/setup-calls.ps1}
+      JIBRI_RECORDER_PASSWORD: ${CALLS_RECORDER_PASSWORD:?Run deploy/setup-calls.ps1}
+      XMPP_RECORDER_DOMAIN: hidden.meet.jitsi
+      XMPP_MUC_CONFIGURATION: 'token_verification_allowlist = { "recorder@hidden.meet.jitsi" };token_verification_require_token_for_moderation = true'
+  jitsi-jicofo:
+    environment:
+      ENABLE_RECORDING: "1"
+      XMPP_RECORDER_DOMAIN: hidden.meet.jitsi
+
+  jitsi-jibri:
+    image: corp-dir-plus-jibri:stable-11509-2
+    build:
+      context: ./deploy/jitsi
+      dockerfile: Dockerfile.jibri
+    profiles: [recording]
+    shm_size: 2gb
+    environment:
+      DISPLAY: ":0"
+      PUBLIC_URL: http://jitsi-web:8000
+      XMPP_SERVER: jitsi-prosody
+      XMPP_RECORDER_DOMAIN: hidden.meet.jitsi
+      JIBRI_XMPP_PASSWORD: ${CALLS_JIBRI_PASSWORD}
+      JIBRI_RECORDER_PASSWORD: ${CALLS_RECORDER_PASSWORD}
+      JIBRI_RECORDING_RESOLUTION: 640x360
+      JIBRI_RECORDING_FRAMERATE: "15"
+      JIBRI_USAGE_TIMEOUT: "90"
+      JIBRI_FINALIZE_RECORDING_SCRIPT_PATH: /opt/corp/finalize-recording.sh
+      CHROMIUM_FLAGS: --use-fake-ui-for-media-stream,--start-maximized,--kiosk,--autoplay-policy=no-user-gesture-required,--unsafely-treat-insecure-origin-as-secure=http://jitsi-web:8000
+    volumes:
+      - jitsi-recording-storage:/storage
+    depends_on: [jitsi-web]
+    networks: [calls-media]
+    restart: unless-stopped
+
+  recording-importer:
+    image: corp-dir-plus-jibri:stable-11509-2
+    profiles: [recording]
+    entrypoint: [python3, -u, /opt/corp/import-recordings.py]
+    read_only: true
+    tmpfs: ["/tmp:size=240m,mode=1777,noexec"]
+    environment:
+      CALLS_IMPORT_SECRET: ${CALLS_IMPORT_SECRET}
+    volumes:
+      - jitsi-recording-storage:/storage
+    depends_on: [jitsi-jibri, backend]
+    networks: [recording-import]
+    restart: unless-stopped
+
+networks:
+  recording-import:
+    internal: true
+
+volumes:
+  jitsi-recording-storage:

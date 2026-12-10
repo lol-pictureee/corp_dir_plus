@@ -13,7 +13,7 @@ import (
 func TestCallJoinToken(t *testing.T) {
 	const room = "call-06c8effe-d2f3-4f2f-815d-16a083e7cb14"
 	const account = "d1f6d692-041b-47b6-a711-974beda99842"
-	cfg := callConfig{signingKey: strings.Repeat("x", 32)}
+	cfg := callConfig{signingKey: strings.Repeat("x", 32), importKey: strings.Repeat("y", 32)}
 	now := time.Unix(1_800_000_000, 0)
 	for _, tc := range []struct {
 		name        string
@@ -40,6 +40,9 @@ func TestCallJoinToken(t *testing.T) {
 				Room    string `json:"room"`
 				Expires int64  `json:"exp"`
 				Context struct {
+					Features struct {
+						Recording bool `json:"recording"`
+					} `json:"features"`
 					User struct {
 						ID          string `json:"id"`
 						IsModerator bool   `json:"moderator"`
@@ -55,7 +58,8 @@ func TestCallJoinToken(t *testing.T) {
 			}
 			user := claims.Context.User
 			if claims.Room != room || claims.Expires != now.Add(2*time.Minute).Unix() ||
-				user.ID != account || user.IsModerator != tc.isModerator {
+				user.ID != account || user.IsModerator != tc.isModerator ||
+				claims.Context.Features.Recording != tc.isModerator {
 				t.Fatal("room, expiry or participant claims mismatch")
 			}
 		})

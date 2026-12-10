@@ -94,6 +94,7 @@ func New(ctx context.Context, db *pgxpool.Pool, cfg Config) (http.Handler, error
 	}
 	r.Use(s.boundary)
 	r.POST("/internal/jitsi/attendance", s.receiveCallAttendance)
+	r.POST("/internal/jitsi/recordings/:id/:source", s.receiveCallRecording)
 	r.NoRoute(func(c *gin.Context) { fail(c, 404, "NOT_FOUND", "Маршрут не найден") })
 	a := r.Group("/api")
 	a.GET("/system/health", s.health)
@@ -147,7 +148,8 @@ func (s *server) boundary(c *gin.Context) {
 	c.Header("X-Frame-Options", "DENY")
 	c.Header("Referrer-Policy", "no-referrer")
 	timeout := 35 * time.Second
-	if c.FullPath() == "/api/meetings/upload" {
+	isRecordingImport := c.FullPath() == "/internal/jitsi/recordings/:id/:source"
+	if c.FullPath() == "/api/meetings/upload" || isRecordingImport {
 		timeout = 160 * time.Second
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), timeout)
@@ -165,7 +167,7 @@ func (s *server) boundary(c *gin.Context) {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
 		isInternalAttendance := c.FullPath() == "/internal/jitsi/attendance"
-		if !isInternalAttendance && c.GetHeader("Origin") != s.cfg.Origin {
+		if !isInternalAttendance && !isRecordingImport && c.GetHeader("Origin") != s.cfg.Origin {
 			fail(c, 403, "ORIGIN_DENIED", "Источник запроса не разрешён")
 			return
 		}

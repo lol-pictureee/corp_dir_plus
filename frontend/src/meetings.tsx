@@ -5,26 +5,26 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, write } from './api';
 import { Dialog, ErrorBox, Skeleton, useNotify } from './ui';
 
-type Status = 'loaded' | 'transcribing' | 'analyzing' | 'completed' | 'error';
+export type Status = 'loaded' | 'transcribing' | 'analyzing' | 'completed' | 'error';
 interface Meeting {
   id: number; original_name: string; size_bytes: number; status: Status; created_at: string;
 }
 interface Segment { start_time: number; end_time: number; text: string; speaker?: string }
-interface Protocol {
+export interface Protocol {
   summary: string; decisions: string[]; risks: string[]; open_questions: string[];
   tasks: { text: string; assigned_to?: string; due_date?: string }[];
   quotes: { text: string; start_time?: number | null }[];
 }
-interface Detail { meeting: Meeting; segments: Segment[] | null; summary?: Protocol }
+export interface Detail { meeting: Meeting; segments: Segment[] | null; summary?: Protocol }
 
-const statusLabels: Record<Status, string> = {
+export const statusLabels: Record<Status, string> = {
   loaded: 'Загружено', transcribing: 'Расшифровка', analyzing: 'Анализ',
   completed: 'Готово', error: 'Ошибка обработки',
 };
 const busy = (meeting: Meeting) => meeting.status === 'transcribing' || meeting.status === 'analyzing';
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 const sizeLabel = (bytes: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 1 }).format(bytes / (bytes >= 1048576 ? 1048576 : 1024)) + (bytes >= 1048576 ? ' МБ' : ' КБ');
-function timestamp(seconds: number) {
+export function timestamp(seconds: number) {
   const total = Math.max(0, Math.floor(seconds));
   const parts = [Math.floor(total / 60) % 60, total % 60].map(value => String(value).padStart(2, '0'));
   if (total >= 3600) parts.unshift(String(Math.floor(total / 3600)));
@@ -149,7 +149,7 @@ export function MeetingDetail() {
   </>;
 }
 
-function ProtocolView({ protocol }: { protocol: Protocol }) {
+export function ProtocolView({ protocol }: { protocol: Protocol }) {
   const sections = [['Решения', protocol.decisions], ['Риски', protocol.risks], ['Открытые вопросы', protocol.open_questions]] as const;
   return <div className="meeting-protocol">
     <p>{protocol.summary}</p>
