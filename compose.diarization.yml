@@ -1,0 +1,12 @@
+services:
+  transcription:
+    build:
+      target: whisperx
+    environment:
+      WHISPERX_ENABLED: "1"
+      HF_TOKEN: ${HF_TOKEN:-}
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      PYANNOTE_METRICS_ENABLED: "0"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      TORCH_HOME: /models/torch

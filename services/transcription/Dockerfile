@@ -1,5 +1,5 @@
 # Dockerfile for Whisper Python Service
-FROM python:3.12-slim
+FROM python:3.12-slim AS base
 
 WORKDIR /app
 
@@ -13,9 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application code
-COPY app.py .
-
 # Expose port and set environment defaults
 ENV PYTHONUNBUFFERED=1
 ENV WHISPER_MODEL=base
@@ -27,3 +24,15 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')" || exit 1
 
 CMD ["python", "app.py"]
+
+FROM base AS whisperx
+COPY requirements-whisperx.txt .
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu \
+      torch==2.8.0 torchaudio==2.8.0 torchvision==0.23.0 \
+    && pip install --no-cache-dir -r requirements.txt -r requirements-whisperx.txt \
+    && pip check
+ENV WHISPERX_ENABLED=1
+COPY app.py diarization.py ./
+
+FROM base AS default
+COPY app.py diarization.py ./

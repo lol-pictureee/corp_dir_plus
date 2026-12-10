@@ -139,6 +139,8 @@ export function MeetingDetail() {
       </section>
       <section className="surface card meeting-transcript">
         <h2>Расшифровка</h2>
+        {!!detail.data.segments?.length && !detail.data.segments.some(seg => seg.speaker) &&
+          <p className="muted">Говорящие не размечены.</p>}
         {detail.data.segments?.length ? <ol>{detail.data.segments.map((segment, index) => <li key={index}>
           <time>{timestamp(segment.start_time)}</time><p>{segment.speaker && <strong>{segment.speaker}: </strong>}{segment.text}</p>
         </li>)}</ol> : <p className="muted">Текст расшифровки пока недоступен.</p>}

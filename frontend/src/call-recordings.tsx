@@ -69,7 +69,9 @@ function RecordingDetail({ row, path, organizer, close }: {
     {protocol && <ProtocolView protocol={protocol} />}
     {organizer && !!detail.data?.segments?.length && <details className="meeting-transcript">
       <summary>Расшифровка</summary>
-      <ol>{detail.data.segments.map((seg, index) => <li key={index}><time>{timestamp(seg.start_time)}</time><p>{seg.text}</p></li>)}</ol>
+      {!detail.data.segments.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
+      <ol>{detail.data.segments.map((seg, index) => <li key={index}><time>{timestamp(seg.start_time)}</time>
+        <p>{seg.speaker && <strong>{seg.speaker}: </strong>}{seg.text}</p></li>)}</ol>
     </details>}
     {confirmation && <Dialog title={confirmation === 'publish' ? 'Опубликовать протокол?' : 'Удалить запись?'}
       close={() => setConfirmation(undefined)}>

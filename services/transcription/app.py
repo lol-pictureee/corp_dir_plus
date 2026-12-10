@@ -15,6 +15,7 @@ from typing import List, Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 from faster_whisper import WhisperModel
+from diarization import SpeakerPipeline
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -30,6 +31,11 @@ WHISPER_COMPUTE_TYPE = os.getenv(
 )
 WHISPER_BEAM_SIZE = int(os.getenv("WHISPER_BEAM_SIZE", "5"))
 WHISPER_TMP_DIR = os.getenv("WHISPER_TMP_DIR", "/tmp/whisper")
+speaker_pipeline = (
+    SpeakerPipeline(os.getenv("HF_TOKEN", "").strip())
+    if os.getenv("WHISPERX_ENABLED") == "1"
+    else None
+)
 
 ALLOWED_SUFFIXES = {".wav", ".mp3", ".m4a", ".mp4", ".webm", ".ogg", ".flac", ".aac", ".mkv", ".mov"}
 
@@ -95,6 +101,7 @@ async def health():
         "model": WHISPER_MODEL_NAME,
         "compute_type": WHISPER_COMPUTE_TYPE,
         "language": WHISPER_LANGUAGE or "auto",
+        "diarization": speaker_pipeline.status if speaker_pipeline else "disabled",
     }
 
 
@@ -161,6 +168,9 @@ async def transcribe(request: TranscribeRequest):
             info.language_probability,
         )
 
+        if speaker_pipeline and result_segments:
+            labeled = speaker_pipeline.apply(tmp_path, [s.model_dump() for s in result_segments], info.language)
+            result_segments = [TranscriptSegment(**segment) for segment in labeled]
         return TranscribeResponse(
             segments=result_segments,
             language=info.language,
