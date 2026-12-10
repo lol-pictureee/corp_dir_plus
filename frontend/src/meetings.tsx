@@ -113,7 +113,7 @@ export function MeetingDetail() {
     },
   });
   return <>
-    <Link to="/meetings" className="back"><ArrowLeft size={18} /> Архив встреч</Link>
+    <Link to="/meetings/archive" className="back"><ArrowLeft size={18} /> Архив встреч</Link>
     {detail.isPending && <Skeleton />}
     <ErrorBox error={detail.error ?? retry.error} retry={detail.error ? () => void detail.refetch() : undefined} />
     {detail.data && <><section className="surface meeting-hero">
@@ -144,7 +144,7 @@ export function MeetingDetail() {
         </li>)}</ol> : <p className="muted">Текст расшифровки пока недоступен.</p>}
       </section>
     </div>
-    {remove && <MeetingRemoval meeting={detail.data.meeting} close={() => setRemove(false)} after={() => void navigate('/meetings', { replace: true })} />}
+    {remove && <MeetingRemoval meeting={detail.data.meeting} close={() => setRemove(false)} after={() => void navigate('/meetings/archive', { replace: true })} />}
     </>}
   </>;
 }

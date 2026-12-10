@@ -1,0 +1,113 @@
+services:
+  backend:
+    environment:
+      CALLS_JITSI_ORIGIN: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      CALLS_JWT_SECRET: ${CALLS_JWT_SECRET:?Run deploy/setup-calls.ps1}
+      CALLS_ATTENDANCE_SECRET: ${CALLS_ATTENDANCE_SECRET:?Run deploy/setup-calls.ps1}
+    networks: [data, web, meetings, call-events]
+  frontend:
+    environment:
+      CALLS_FRAME_SOURCE: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+
+  jitsi-web:
+    image: ghcr.io/jitsi/web:stable-11509-2
+    profiles: [calls]
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      ENABLE_AUTH: "1"
+      ENABLE_GUESTS: "0"
+      AUTH_TYPE: jwt
+      DISABLE_HTTPS: "1"
+      ENABLE_HTTP_REDIRECT: "0"
+      ENABLE_XMPP_WEBSOCKET: "1"
+      BOSH_RELATIVE: "1"
+      ENABLE_THIRD_PARTY_REQUESTS: "0"
+      ENABLE_BREAKOUT_ROOMS: "0"
+      ENABLE_PREJOIN_PAGE: "1"
+      ENABLE_P2P: "0"
+      DISABLE_1_ON_1_MODE: "1"
+      ENABLE_WELCOME_PAGE: "0"
+      XMPP_BOSH_URL_BASE: http://jitsi-prosody:5280
+      XMPP_SERVER: jitsi-prosody
+      TZ: Europe/Saratov
+    depends_on: [jitsi-prosody, jitsi-jicofo, jitsi-jvb]
+    volumes:
+      - jitsi-web-config:/config
+      - ./deploy/jitsi/custom-config.js:/config/custom-config.js:ro
+    networks: [calls-media]
+    restart: unless-stopped
+
+  jitsi-prosody:
+    image: ghcr.io/jitsi/prosody:stable-11509-2
+    profiles: [calls]
+    environment:
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      ENABLE_AUTH: "1"
+      ENABLE_GUESTS: "0"
+      AUTH_TYPE: jwt
+      JWT_APP_ID: corp_dir_plus
+      JWT_APP_SECRET: ${CALLS_JWT_SECRET}
+      JWT_ACCEPTED_ISSUERS: corp_dir_plus
+      JWT_ACCEPTED_AUDIENCES: corp_dir_plus
+      JWT_ALLOW_EMPTY: "0"
+      JWT_ENABLE_DOMAIN_VERIFICATION: "1"
+      ENABLE_XMPP_WEBSOCKET: "1"
+      ENABLE_BREAKOUT_ROOMS: "0"
+      JICOFO_AUTH_PASSWORD: ${CALLS_JICOFO_PASSWORD:?Run deploy/setup-calls.ps1}
+      JVB_AUTH_PASSWORD: ${CALLS_JVB_PASSWORD:?Run deploy/setup-calls.ps1}
+      XMPP_MUC_MODULES: token_affiliation,corp_attendance
+      CORP_ATTENDANCE_SECRET: ${CALLS_ATTENDANCE_SECRET}
+      TZ: Europe/Saratov
+    volumes:
+      - jitsi-prosody-config:/config
+      - jitsi-prosody-storage:/var/lib/prosody
+      - ./deploy/jitsi/mod_corp_attendance.lua:/prosody-plugins-custom/mod_corp_attendance.lua:ro
+    networks: [calls-media, call-events]
+    restart: unless-stopped
+
+  jitsi-jicofo:
+    image: ghcr.io/jitsi/jicofo:stable-11509-2
+    profiles: [calls]
+    environment:
+      ENABLE_AUTH: "1"
+      AUTH_TYPE: jwt
+      ENABLE_AUTO_OWNER: "0"
+      JICOFO_AUTH_PASSWORD: ${CALLS_JICOFO_PASSWORD}
+      XMPP_SERVER: jitsi-prosody
+      TZ: Europe/Saratov
+    depends_on: [jitsi-prosody]
+    volumes:
+      - jitsi-jicofo-config:/config
+    networks: [calls-media]
+    restart: unless-stopped
+
+  jitsi-jvb:
+    image: ghcr.io/jitsi/jvb:stable-11509-2
+    profiles: [calls]
+    ports:
+      - "127.0.0.1:10000:10000/udp"
+    environment:
+      PUBLIC_URL: ${CALLS_JITSI_ORIGIN:-http://localhost:8000}
+      JVB_ADVERTISE_IPS: ${CALLS_JVB_ADVERTISE_IPS:-127.0.0.1}
+      JVB_AUTH_PASSWORD: ${CALLS_JVB_PASSWORD}
+      XMPP_SERVER: jitsi-prosody
+      TZ: Europe/Saratov
+    depends_on: [jitsi-prosody]
+    volumes:
+      - jitsi-jvb-config:/config
+    networks: [calls-media]
+    restart: unless-stopped
+
+networks:
+  calls-media:
+  call-events:
+    internal: true
+
+volumes:
+  jitsi-web-config:
+  jitsi-prosody-config:
+  jitsi-prosody-storage:
+  jitsi-jicofo-config:
+  jitsi-jvb-config:

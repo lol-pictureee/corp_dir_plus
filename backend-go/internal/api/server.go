@@ -24,6 +24,7 @@ type Config struct {
 	DatabaseURL, BiometricURL, BiometricToken, Origin, AdminEmail, AdminPassword string
 	MeetingsURL                                                                  string
 	AdminBiometrics                                                              bool
+	Calls                                                                        callConfig
 }
 
 func LoadConfig() (Config, error) {
@@ -57,6 +58,10 @@ func LoadConfig() (Config, error) {
 	if origin.Scheme == "http" && origin.Hostname() != "localhost" && origin.Hostname() != "127.0.0.1" {
 		return Config{}, errors.New("APP_ORIGIN must use HTTPS outside localhost")
 	}
+	cfg.Calls, err = loadCallConfig()
+	if err != nil {
+		return Config{}, err
+	}
 	return cfg, nil
 }
 
@@ -88,12 +93,14 @@ func New(ctx context.Context, db *pgxpool.Pool, cfg Config) (http.Handler, error
 		return nil, err
 	}
 	r.Use(s.boundary)
+	r.POST("/internal/jitsi/attendance", s.receiveCallAttendance)
 	r.NoRoute(func(c *gin.Context) { fail(c, 404, "NOT_FOUND", "Маршрут не найден") })
 	a := r.Group("/api")
 	a.GET("/system/health", s.health)
 	a.POST("/auth/login", s.login)
 	a.Use(s.authenticate)
 	s.registerMeetings(a)
+	s.registerCalls(a)
 	a.GET("/system/ready", s.ready)
 	a.GET("/auth/me", func(c *gin.Context) { c.JSON(200, current(c)) })
 	a.POST("/auth/logout", s.logout)
@@ -157,7 +164,8 @@ func (s *server) boundary(c *gin.Context) {
 	switch c.Request.Method {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 	default:
-		if c.GetHeader("Origin") != s.cfg.Origin {
+		isInternalAttendance := c.FullPath() == "/internal/jitsi/attendance"
+		if !isInternalAttendance && c.GetHeader("Origin") != s.cfg.Origin {
 			fail(c, 403, "ORIGIN_DENIED", "Источник запроса не разрешён")
 			return
 		}

@@ -15,6 +15,7 @@ import { EmployeeForm, Profile } from './employee';
 import { Organization, Accounts } from './organization';
 import { PhotoSearch } from './photos';
 import { MeetingDetail, Meetings } from './meetings';
+import { CallDetail, Calls, MeetingNav } from './calls';
 import { Avatar, Brand, Dialog, ErrorBox, Field, Notifications, Skeleton } from './ui';
 import { ru } from './locales/ru';
 import './style.css';
@@ -93,7 +94,7 @@ function Shell({ actor }: { actor: Actor }) {
   const [error, setError] = useState<unknown>();
   const menu = useRef<HTMLDetailsElement>(null);
   const menuTrigger = useRef<HTMLElement>(null);
-  const navigation = actor.role === 'admin' ? [...nav, { path: '/meetings', label: 'Встречи', short: 'Встречи', icon: AudioLines }] : nav;
+  const navigation = [...nav, { path: '/meetings', label: 'Встречи', short: 'Встречи', icon: AudioLines }];
   const active = navigation.find(item => loc.pathname.startsWith(item.path))?.label ??
     (loc.pathname === '/accounts' ? ru.navigation.accounts : loc.pathname === '/analytics' ? 'Аналитика' : ru.navigation.settings);
   useEffect(() => {
@@ -174,7 +175,11 @@ function Shell({ actor }: { actor: Actor }) {
             <Route path="/departments" element={<Organization actor={actor} kind="departments" />} />
             <Route path="/positions" element={<Organization actor={actor} kind="positions" />} />
             <Route path="/accounts" element={actor.role === 'admin' ? <Accounts /> : <Navigate to="/employees" replace />} />
-            <Route path="/meetings" element={actor.role === 'admin' ? <Meetings /> : <Navigate to="/employees" replace />} />
+            <Route path="/meetings" element={<Calls actor={actor} />} />
+            <Route path="/meetings/calls/:id" element={<CallDetail key={loc.pathname} actor={actor} />} />
+            <Route path="/meetings/archive" element={actor.role === 'admin' ? <>
+              <MeetingNav archive /><Meetings />
+            </> : <Navigate to="/meetings" replace />} />
             <Route path="/meetings/:id" element={actor.role === 'admin' ? <MeetingDetail /> : <Navigate to="/employees" replace />} />
             <Route path="/analytics" element={<Analytics />} />
             <Route path="/settings" element={<Preferences actor={actor} />} />

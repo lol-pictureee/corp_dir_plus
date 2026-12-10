@@ -5,5 +5,6 @@ RUN npm ci
 COPY . .
 RUN npm run build
 FROM nginxinc/nginx-unprivileged:1.28-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+ENV CALLS_FRAME_SOURCE="'none'"
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html

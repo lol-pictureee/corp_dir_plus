@@ -1,0 +1,19 @@
+.call-nav,.call-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+.call-nav { margin-block-end:20px; }
+.call-nav a[aria-current="page"] { border-color:currentColor; }
+.call-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:16px; }
+.call-row + .call-row,.presence-list li + li { border-block-start:1px solid var(--line); }
+.call-row .identity,.presence-list li { min-width:0; overflow-wrap:anywhere; }
+.call-notice { padding:16px; margin-block:16px; }
+.call-notice p { margin-block:12px 0; }
+.call-form { display:grid; gap:12px; }
+.call-form label { display:grid; gap:8px; }
+.call-form input,.call-form textarea { width:100%; min-width:0; }
+.call-form p { margin:0; }
+.call-frame-guide { margin-block:0 8px; }
+.call-frame { display:block; width:100%; height:clamp(420px, 70dvh, 880px); border:0; border-radius:12px; background:#16181b; }
+.presence-list { list-style:none; margin:12px 0 0; padding:0; font-variant-numeric:tabular-nums; }
+.presence-list li { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; padding-block:8px; }
+@media (max-width:640px) {
+  .presence-list li { grid-template-columns:1fr; gap:4px; }
+}
