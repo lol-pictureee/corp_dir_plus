@@ -10,6 +10,8 @@ const headers = { Origin: origin };
 const shareCheck = process.env.CALLS_E2E_SHARE === '1';
 const recordingAudio = process.env.CALLS_E2E_RECORDING_WAV;
 const inviteeAudio = process.env.CALLS_E2E_INVITEE_WAV;
+// Compose allows 30 minutes for audio processing and then 15 for protocol generation.
+const processingTimeout = 46 * 60_000;
 const shareFixtureTitle = 'Corp Calls Share Fixture';
 const mediaArgs = [
   '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',
@@ -67,7 +69,7 @@ async function receivedPackets(room: Awaited<ReturnType<typeof joinRoom>>, kind:
 
 test('закрытый созвон и посещаемость с двух браузерных сессий', async ({ browser, page }) => {
   test.skip(process.env.CALLS_E2E !== '1', 'Требуется запущенный профиль calls');
-  test.setTimeout(recordingAudio ? 1150000 : 180000);
+  test.setTimeout(recordingAudio ? processingTimeout + 240_000 : 180_000);
   if (inviteeAudio && !recordingAudio) throw new Error('Для двух голосов нужны оба тестовых WAV');
   const secondBrowser = inviteeAudio ? await chromium.launch({
     channel: process.env.PLAYWRIGHT_CHANNEL,
@@ -228,7 +230,7 @@ test('закрытый созвон и посещаемость с двух бр
       expect((await invitee.request.get(path + '/protocol')).status()).toBe(404);
       expect((await page.request.get(path + '/audio', { headers: { Range: 'bytes=0-63' } })).status()).toBe(206);
       await expect.poll(async () => (await recordings())[0]?.status, {
-        timeout: 950000, intervals: [1000, 3000, 8000],
+        timeout: processingTimeout, intervals: [1000, 3000, 8000, 15000],
       }).toMatch(/^(completed|error)$/);
       expect((await recordings())[0]?.status).toBe('completed');
       const result = await page.request.get(path + '/detail');
