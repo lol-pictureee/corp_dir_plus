@@ -30,6 +30,7 @@ test('real directory, persisted edit, favorites, scoped roles and photo validati
   await page.getByLabel('Служебная почта').fill(email);
   await page.getByLabel('Пароль').fill(password);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await page.getByRole('button', { name: 'Оставить как есть' }).click();
   await expect(page.getByRole('heading', { name: 'Сотрудники', exact: true })).toBeVisible();
   expect((await request.get('/api/auth/me')).status()).toBe(200);
   const departmentName = 'Проверка отдела ' + suffix;

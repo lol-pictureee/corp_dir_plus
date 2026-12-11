@@ -33,6 +33,7 @@ test('meeting upload, processing status and confirmed removal through the direct
   await page.getByLabel('Служебная почта').fill(setting('ADMIN_EMAIL')!);
   await page.getByLabel('Пароль').fill(setting('ADMIN_PASSWORD')!);
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await page.getByRole('button', { name: 'Оставить как есть' }).click();
   await page.getByRole('link', { name: 'Встречи', exact: true }).click();
   await page.getByRole('link', { name: 'Архив', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Встречи', exact: true })).toBeVisible();

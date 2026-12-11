@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Aperture, ArrowDownToLine, AudioLines, Building2, ChartNoAxesColumnIncreasing, ChevronDown, ContactRound, Heart, LayoutGrid,
-  LogOut, Search, Settings2, ShieldCheck, UsersRound,
+  Aperture, ArrowDownToLine, ChartNoAxesColumnIncreasing, ChevronDown, LayoutGrid,
+  LogOut, Search, Settings2, ShieldCheck,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, Link, Navigate, NavLink, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -18,14 +18,18 @@ import { MeetingDetail, Meetings } from './meetings';
 import { CallDetail, Calls, CallWindow, MeetingNav } from './calls';
 import { Avatar, Brand, Dialog, ErrorBox, Field, Notifications, Skeleton } from './ui';
 import { ru } from './locales/ru';
+import { AppearanceFields, NavigationSettings, Welcome, applyAppearance, navigation, readAppearance, saveAppearance } from './appearance';
+import type { Appearance } from './appearance';
 import './style.css';
 import './dashboard.css';
+import './appearance.css';
 
 const client = new QueryClient({
   defaultOptions: { queries: { staleTime: 12_000, retry: false, refetchOnWindowFocus: false } },
 });
 
 function Login({ onLogin }: { onLogin: () => Promise<void> }) {
+  useLayoutEffect(() => applyAppearance(), []);
   const [error, setError] = useState<unknown>();
   const [pending, setPending] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -75,15 +79,10 @@ function App() {
       void navigate('/employees', { replace: true });
     }} />;
   }
-  return <Shell actor={query.data} />;
+  return <Shell key={query.data.id} actor={query.data} />;
 }
 
-const nav = [
-  { path: '/employees', label: ru.navigation.employees, short: 'Люди', icon: UsersRound },
-  { path: '/departments', label: ru.navigation.departments, short: 'Отделы', icon: Building2 },
-  { path: '/positions', label: ru.navigation.positions, short: 'Должности', icon: ContactRound },
-  { path: '/favorites', label: ru.navigation.favorites, short: 'Избранное', icon: Heart },
-];
+applyAppearance();
 
 function Shell({ actor }: { actor: Actor }) {
   const loc = useLocation();
@@ -92,16 +91,24 @@ function Shell({ actor }: { actor: Actor }) {
   const [command, setCommand] = useState(false);
   const [photo, setPhoto] = useState(false);
   const [error, setError] = useState<unknown>();
+  const [settings, setSettings] = useState(() => readAppearance(actor.id));
   const menu = useRef<HTMLDetailsElement>(null);
   const menuTrigger = useRef<HTMLElement>(null);
-  const navigation = [...nav, { path: '/meetings', label: 'Встречи', short: 'Встречи', icon: AudioLines }];
+  const visibleNav = settings.order.filter(path => !settings.hidden.includes(path))
+    .map(path => navigation.find(item => item.path === path)!);
+  useLayoutEffect(() => applyAppearance(settings), [settings]);
+  function changeAppearance(update: Partial<Appearance>) {
+    const next = { ...settings, ...update };
+    setSettings(next);
+    saveAppearance(actor.id, next);
+  }
   const active = navigation.find(item => loc.pathname.startsWith(item.path))?.label ??
     (loc.pathname === '/accounts' ? ru.navigation.accounts : loc.pathname === '/analytics' ? 'Аналитика' : ru.navigation.settings);
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        setCommand(true);
+        if (!document.querySelector('dialog[open]')) setCommand(true);
       }
       if (event.key === 'Escape' && menu.current?.open) {
         menu.current.open = false;
@@ -138,7 +145,7 @@ function Shell({ actor }: { actor: Actor }) {
     <a className="skip" href="#content">Перейти к содержимому</a>
     <aside className="sidebar glass">
       <Link to="/employees" aria-label={ru.product}><Brand /></Link>
-      <nav aria-label="Разделы справочника" className="section-nav">{navigation.map(({ icon: Icon, label, short, path }) =>
+      <nav aria-label="Разделы справочника" className="section-nav">{visibleNav.map(({ icon: Icon, label, short, path }) =>
         <NavLink key={path} to={path} aria-label={label}><Icon size={18} /><span className="nav-full">{label}</span><span aria-hidden="true" className="nav-short">{short}</span></NavLink>)}
       </nav>
       <nav aria-label="Отчёты" className="rail-reports"><NavLink to="/analytics"><ChartNoAxesColumnIncreasing size={18} /> Аналитика</NavLink></nav>
@@ -183,12 +190,14 @@ function Shell({ actor }: { actor: Actor }) {
             </> : <Navigate to="/meetings" replace />} />
             <Route path="/meetings/:id" element={actor.role === 'admin' ? <MeetingDetail /> : <Navigate to="/employees" replace />} />
             <Route path="/analytics" element={<Analytics />} />
-            <Route path="/settings" element={<Preferences actor={actor} />} />
+            <Route path="/settings" element={<Preferences actor={actor} settings={settings} change={changeAppearance} />} />
             <Route path="*" element={<Navigate to="/employees" replace />} />
           </Routes>
         </div>
       </main>
     </div>
+    {!settings.configured && loc.pathname === '/employees' &&
+      <Welcome value={settings} role={actor.role} finish={update => changeAppearance({ ...update, configured: true })} />}
     {command && <Dialog title="Быстрый поиск" close={() => setCommand(false)}>
       <form className="form-stack" onSubmit={runSearch}>
         <Field label="ФИО, почта, номер или должность"><input autoFocus name="global-search" type="search" placeholder="Введите запрос" /></Field>
@@ -204,35 +213,9 @@ function Shell({ actor }: { actor: Actor }) {
   </div>;
 }
 
-type PreferencesState = { theme: 'light' | 'dark' | 'system'; reducedMotion: boolean; solid: boolean };
-const defaults: PreferencesState = { theme: 'dark', reducedMotion: false, solid: false };
-function readPreferences(): PreferencesState {
-  try {
-    const value = JSON.parse(localStorage.getItem('directory-appearance') ?? 'null');
-    if (!value) return defaults;
-    return {
-      theme: value.theme === 'dark' || value.theme === 'light' ? value.theme : 'system',
-      reducedMotion: value.reducedMotion === true, solid: value.solid === true,
-    };
-  } catch { return defaults; }
-}
-function applyPreferences(value: PreferencesState) {
-  const root = document.documentElement;
-  root.dataset.theme = value.theme;
-  root.dataset.motion = value.reducedMotion ? 'reduced' : 'normal';
-  root.dataset.transparency = value.solid ? 'reduced' : 'normal';
-}
-applyPreferences(readPreferences());
-
-function Preferences({ actor }: { actor: Actor }) {
-  const [settings, setSettings] = useState(readPreferences);
-  function change(update: Partial<PreferencesState>) {
-    const next = { ...settings, ...update };
-    setSettings(next);
-    applyPreferences(next);
-    try { localStorage.setItem('directory-appearance', JSON.stringify(next)); }
-    catch { /* The selected appearance still applies for this session. */ }
-  }
+function Preferences({ actor, settings, change }: {
+  actor: Actor; settings: Appearance; change: (update: Partial<Appearance>) => void;
+}) {
   return <><div className="page-head"><div><h1>Настройки</h1><p>Ваш профиль и оформление справочника.</p></div></div>
     <div className="settings-grid">
       <section className="surface card"><h2>Учётная запись</h2><div className="identity"><Avatar name={actor.email} />
@@ -240,13 +223,11 @@ function Preferences({ actor }: { actor: Actor }) {
         {actor.employee_id && <Link className="button" to={'/employees/' + actor.employee_id}>Открыть мой профиль</Link>}
       </section>
       <section className="surface card form-stack"><h2>Оформление</h2>
-        <Field label="Тема"><select value={settings.theme} onChange={e => change({ theme: e.target.value as PreferencesState['theme'] })}>
-          <option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></Field>
-        <label className="check"><input type="checkbox" checked={settings.reducedMotion} onChange={e => change({ reducedMotion: e.target.checked })} /> Уменьшить движение</label>
-        <label className="check"><input type="checkbox" checked={settings.solid} onChange={e => change({ solid: e.target.checked })} /> Уменьшить прозрачность</label>
+        <AppearanceFields value={settings} change={change} />
         <div className="spread"><span>Язык интерфейса</span><span className="muted">Русский</span></div>
         <span className="muted inline"><ArrowDownToLine size={16} /> Оформление сохраняется в этом браузере</span>
       </section>
+      <NavigationSettings value={settings} change={change} />
     </div></>;
 }
 
