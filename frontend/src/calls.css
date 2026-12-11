@@ -16,6 +16,12 @@
 .call-overlap-content { display:flex; flex-wrap:wrap; gap:0 12px; align-items:baseline; }
 .call-overlap-content p { flex-basis:100%; }
 .call-overlap-range { font-variant-numeric:tabular-nums; color:var(--accent); }
+.call-player { margin-block:14px; }
+.call-player audio { display:block; width:100%; max-width:32rem; }
+.call-timecode { flex:none; padding:4px 6px; border:0; border-radius:6px; background:transparent; color:var(--accent); font:inherit; font-variant-numeric:tabular-nums; cursor:pointer; }
+.call-timecode:hover:not(:disabled) { background:var(--accent-soft); }
+.call-timecode:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.call-timecode:disabled { opacity:.65; cursor:default; }
 .call-form { display:grid; gap:12px; }
 .call-form label { display:grid; gap:8px; }
 .call-form input,.call-form textarea { width:100%; min-width:0; }

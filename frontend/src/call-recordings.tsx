@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api, write } from './api';
 import type { Detail, Protocol, Status } from './meetings';
 import { ProtocolView, statusLabels, timestamp } from './meetings';
@@ -43,8 +43,24 @@ function RecordingDetail({ row, path, organizer, close }: {
   row: Recording; path: string; organizer: boolean; close: () => void;
 }) {
   const [confirmation, setConfirmation] = useState<'publish' | 'item'>();
+  const [audioFailed, setAudioFailed] = useState(false);
+  const audio = useRef<HTMLAudioElement>(null);
+  const pendingSeek = useRef<number | null>(null);
   const query = useQueryClient();
   const url = path + '/' + row.id;
+  const audioUrl = '/api' + url + '/audio';
+  function applySeek() {
+    const player = audio.current;
+    const target = pendingSeek.current;
+    if (!player || target === null || player.readyState < 1) return;
+    player.currentTime = Number.isFinite(player.duration) ? Math.min(target, player.duration) : target;
+    pendingSeek.current = null;
+  }
+  function seekTo(seconds: number) {
+    if (!Number.isFinite(seconds)) return;
+    pendingSeek.current = Math.max(0, seconds);
+    applySeek();
+  }
   const detail = useQuery({ queryKey: ['call-recording-detail', url],
     queryFn: ({ signal }) => api<Detail>(url + '/detail', { signal }),
     enabled: organizer, refetchInterval: 4000 });
@@ -70,7 +86,7 @@ function RecordingDetail({ row, path, organizer, close }: {
   return <div className="call-notice">
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
     {organizer && <div className="call-actions">
-      <a className="button" href={'/api' + url + '/audio'} download>Скачать аудио</a>
+      <a className="button" href={audioUrl} download>Скачать аудио</a>
       {row.status === 'completed' && <>
         <a className="button" href={'/api' + url + '/export?format=markdown'} download>Markdown</a>
         <a className="button" href={'/api' + url + '/export?format=json'} download>JSON</a>
@@ -81,6 +97,11 @@ function RecordingDetail({ row, path, organizer, close }: {
         <button className="button" disabled={action.isPending} onClick={() => action.mutate('retry')}>Повторить обработку</button>}
       <button className="button" disabled={busy} onClick={() => setConfirmation('item')}>Удалить запись</button>
     </div>}
+    {organizer && <div className="call-player">
+      <audio ref={audio} controls preload="metadata" src={audioUrl} aria-label="Аудиозапись созвона"
+        onLoadedMetadata={applySeek} onError={() => setAudioFailed(true)} />
+      {audioFailed && <p role="status" className="muted">Не удалось открыть аудио в плеере. Попробуйте скачать запись.</p>}
+    </div>}
     {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
     {organizer && timeline.length > 0 && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
       <h3>Расшифровка: кто что сказал</h3>
@@ -89,13 +110,17 @@ function RecordingDetail({ row, path, organizer, close }: {
         <ol>{timeline.map((seg, index) => seg.kind === 'overlap'
           ? <li className="call-overlap" key={'overlap-' + index}>
             <div className="call-overlap-content">
-              <span className="call-overlap-range">{fineTimestamp(seg.start_time)}–{fineTimestamp(seg.end_time)}</span>
+              <button type="button" className="call-timecode call-overlap-range" disabled={audioFailed}
+                aria-label={'Перейти к одновременной речи: ' + fineTimestamp(seg.start_time) + '–' + fineTimestamp(seg.end_time)}
+                onClick={() => seekTo(seg.start_time)}>{fineTimestamp(seg.start_time)}–{fineTimestamp(seg.end_time)}</button>
               <strong>Говорят одновременно</strong>
               <p>Расшифровка этого участка может быть неполной.</p>
             </div>
           </li>
           : <li key={'speech-' + index}>
-          <time>{timestamp(seg.start_time)}</time>
+          <button type="button" className="call-timecode" disabled={audioFailed}
+            aria-label={'Перейти к реплике: ' + fineTimestamp(seg.start_time)}
+            onClick={() => seekTo(seg.start_time)}><time>{timestamp(seg.start_time)}</time></button>
           <div>
             <strong className={seg.speaker ? undefined : 'muted'}>{seg.speaker ?? 'Спикер не определён'}:</strong>
             <p>{seg.text}</p>

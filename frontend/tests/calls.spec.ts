@@ -253,8 +253,21 @@ test('закрытый созвон и посещаемость с двух бр
         await expect(transcript.getByRole('listitem').first()).toBeVisible({ timeout: processingTimeout });
         const detail = await page.request.get(path + '/detail');
         expect(detail.status()).toBe(200);
-        const { speech_overlaps = [] } = await detail.json();
+        const { speech_overlaps = [], segments = [] } = await detail.json();
         await expect(transcript.getByText('Говорят одновременно', { exact: true })).toHaveCount(speech_overlaps.length);
+        const player = page.locator('audio[aria-label="Аудиозапись созвона"]');
+        const clips = transcript.getByRole('button', { name: /^Перейти к реплике:/ });
+        const clipIndex = segments.findIndex((seg: { start_time: number }) => seg.start_time > 0.5);
+        if (clipIndex !== -1) {
+          await clips.nth(clipIndex).click();
+          await expect.poll(() => player.evaluate(audio => (audio as HTMLAudioElement).currentTime))
+            .toBeCloseTo(segments[clipIndex].start_time, 2);
+        }
+        if (speech_overlaps.length) {
+          await transcript.getByRole('button', { name: /^Перейти к одновременной речи:/ }).first().press('Enter');
+          await expect.poll(() => player.evaluate(audio => (audio as HTMLAudioElement).currentTime))
+            .toBeCloseTo(speech_overlaps[0].start_time, 2);
+        }
         const rows = await transcript.getByRole('listitem').filter({ has: page.locator('time') }).evaluateAll(items => items.map(item => ({
           time: item.querySelector('time')?.textContent,
           speaker: item.querySelector('strong')?.textContent,
