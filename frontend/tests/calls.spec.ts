@@ -262,6 +262,10 @@ test('закрытый созвон и посещаемость с двух бр
           await clips.nth(clipIndex).click();
           await expect.poll(() => player.evaluate(audio => (audio as HTMLAudioElement).currentTime))
             .toBeCloseTo(segments[clipIndex].start_time, 2);
+          const clip = segments[clipIndex];
+          await player.evaluate((audio, seconds) => { (audio as HTMLAudioElement).currentTime = seconds; },
+            (clip.start_time + clip.end_time) / 2);
+          await expect(clips.nth(clipIndex).locator('..')).toHaveAttribute('aria-current', 'true');
         }
         if (speech_overlaps.length) {
           await transcript.getByRole('button', { name: /^Перейти к одновременной речи:/ }).first().press('Enter');

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { api, write } from './api';
 import type { Detail, Protocol, Status } from './meetings';
 import { ProtocolView, statusLabels, timestamp } from './meetings';
@@ -44,7 +44,9 @@ function RecordingDetail({ row, path, organizer, close }: {
 }) {
   const [confirmation, setConfirmation] = useState<'publish' | 'item'>();
   const [audioFailed, setAudioFailed] = useState(false);
+  const [playhead, setPlayhead] = useState<number | null>(null);
   const audio = useRef<HTMLAudioElement>(null);
+  const transcriptScroll = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<number | null>(null);
   const query = useQueryClient();
   const url = path + '/' + row.id;
@@ -77,11 +79,32 @@ function RecordingDetail({ row, path, organizer, close }: {
     },
   });
   const protocol = organizer ? detail.data?.summary : published.data;
-  const segments = detail.data?.segments ?? [];
-  const timeline = [
-    ...segments.map(segment => ({ ...segment, kind: 'speech' as const })),
+  const segments = detail.data?.segments;
+  const timeline = useMemo(() => [
+    ...(segments ?? []).map(segment => ({ ...segment, kind: 'speech' as const })),
     ...(detail.data?.speech_overlaps ?? []).map(span => ({ ...span, kind: 'overlap' as const })),
-  ].sort((a, b) => a.start_time - b.start_time);
+  ].sort((a, b) => a.start_time - b.start_time), [segments, detail.data?.speech_overlaps]);
+  // When speech intervals overlap, follow the most recently started utterance.
+  let activeIndex = -1;
+  if (playhead !== null && !audioFailed) {
+    for (let i = timeline.length - 1; i >= 0; i--) {
+      const seg = timeline[i];
+      if (seg.kind === 'speech' && seg.start_time <= playhead && playhead < seg.end_time) {
+        activeIndex = i;
+        break;
+      }
+    }
+  }
+  useEffect(() => {
+    const scroll = transcriptScroll.current;
+    const row = scroll?.querySelector('[aria-current="true"]');
+    if (!scroll || !row) return;
+    const bounds = scroll.getBoundingClientRect();
+    const active = row.getBoundingClientRect();
+    if (active.top < bounds.top || active.bottom > bounds.bottom) {
+      scroll.scrollTop += active.top - bounds.top - 8;
+    }
+  }, [activeIndex, timeline]);
   const busy = row.status === 'transcribing' || row.status === 'analyzing';
   return <div className="call-notice">
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
@@ -99,14 +122,17 @@ function RecordingDetail({ row, path, organizer, close }: {
     </div>}
     {organizer && <div className="call-player">
       <audio ref={audio} controls preload="metadata" src={audioUrl} aria-label="Аудиозапись созвона"
-        onLoadedMetadata={applySeek} onError={() => setAudioFailed(true)} />
+        onLoadedMetadata={applySeek}
+        onTimeUpdate={event => setPlayhead(event.currentTarget.ended ? null : event.currentTarget.currentTime)}
+        onSeeked={event => setPlayhead(event.currentTarget.ended ? null : event.currentTarget.currentTime)}
+        onEnded={() => setPlayhead(null)} onError={() => setAudioFailed(true)} />
       {audioFailed && <p role="status" className="muted">Не удалось открыть аудио в плеере. Попробуйте скачать запись.</p>}
     </div>}
     {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
     {organizer && timeline.length > 0 && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
       <h3>Расшифровка: кто что сказал</h3>
-      {!segments.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
-      <div className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
+      {!segments?.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
+      <div ref={transcriptScroll} className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
         <ol>{timeline.map((seg, index) => seg.kind === 'overlap'
           ? <li className="call-overlap" key={'overlap-' + index}>
             <div className="call-overlap-content">
@@ -117,7 +143,7 @@ function RecordingDetail({ row, path, organizer, close }: {
               <p>Расшифровка этого участка может быть неполной.</p>
             </div>
           </li>
-          : <li key={'speech-' + index}>
+          : <li key={'speech-' + index} aria-current={index === activeIndex ? true : undefined}>
           <button type="button" className="call-timecode" disabled={audioFailed}
             aria-label={'Перейти к реплике: ' + fineTimestamp(seg.start_time)}
             onClick={() => seekTo(seg.start_time)}><time>{timestamp(seg.start_time)}</time></button>

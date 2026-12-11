@@ -11,6 +11,7 @@
 .call-transcript-scroll { max-block-size:32rem; overflow-y:auto; }
 .call-transcript li { padding:8px 0; }
 .call-transcript li + li { border-block-start:1px solid var(--line); }
+.call-transcript li[aria-current="true"] { background:var(--accent-soft); box-shadow:inset 3px 0 var(--accent); border-radius:8px; }
 .call-notice .call-transcript li p { margin:4px 0 0; }
 .call-transcript .call-overlap { padding:8px 12px; border:1px solid var(--line); border-inline-start:3px solid var(--accent); border-radius:8px; background:var(--accent-soft); }
 .call-overlap-content { display:flex; flex-wrap:wrap; gap:0 12px; align-items:baseline; }
