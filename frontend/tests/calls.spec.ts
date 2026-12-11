@@ -257,15 +257,20 @@ test('закрытый созвон и посещаемость с двух бр
         await expect(transcript.getByText('Говорят одновременно', { exact: true })).toHaveCount(speech_overlaps.length);
         const player = page.locator('audio[aria-label="Аудиозапись созвона"]');
         const clips = transcript.getByRole('button', { name: /^Перейти к реплике:/ });
+        const follow = transcript.getByRole('switch', { name: 'Автопрокрутка' });
+        await expect(follow).toBeChecked();
         const clipIndex = segments.findIndex((seg: { start_time: number }) => seg.start_time > 0.5);
         if (clipIndex !== -1) {
           await clips.nth(clipIndex).click();
           await expect.poll(() => player.evaluate(audio => (audio as HTMLAudioElement).currentTime))
             .toBeCloseTo(segments[clipIndex].start_time, 2);
           const clip = segments[clipIndex];
+          await follow.uncheck();
           await player.evaluate((audio, seconds) => { (audio as HTMLAudioElement).currentTime = seconds; },
             (clip.start_time + clip.end_time) / 2);
           await expect(clips.nth(clipIndex).locator('..')).toHaveAttribute('aria-current', 'true');
+          await expect(follow).not.toBeChecked();
+          await follow.check();
         }
         if (speech_overlaps.length) {
           await transcript.getByRole('button', { name: /^Перейти к одновременной речи:/ }).first().press('Enter');

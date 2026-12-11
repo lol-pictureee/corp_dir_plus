@@ -45,6 +45,7 @@ function RecordingDetail({ row, path, organizer, close }: {
   const [confirmation, setConfirmation] = useState<'publish' | 'item'>();
   const [audioFailed, setAudioFailed] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
+  const [followPlayback, setFollowPlayback] = useState(true);
   const audio = useRef<HTMLAudioElement>(null);
   const transcriptScroll = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<number | null>(null);
@@ -96,6 +97,7 @@ function RecordingDetail({ row, path, organizer, close }: {
     }
   }
   useEffect(() => {
+    if (!followPlayback) return;
     const scroll = transcriptScroll.current;
     const row = scroll?.querySelector('[aria-current="true"]');
     if (!scroll || !row) return;
@@ -104,7 +106,7 @@ function RecordingDetail({ row, path, organizer, close }: {
     if (active.top < bounds.top || active.bottom > bounds.bottom) {
       scroll.scrollTop += active.top - bounds.top - 8;
     }
-  }, [activeIndex, timeline]);
+  }, [activeIndex, followPlayback, timeline]);
   const busy = row.status === 'transcribing' || row.status === 'analyzing';
   return <div className="call-notice">
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
@@ -130,7 +132,13 @@ function RecordingDetail({ row, path, organizer, close }: {
     </div>}
     {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
     {organizer && timeline.length > 0 && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
-      <h3>Расшифровка: кто что сказал</h3>
+      <header className="call-transcript-header">
+        <h3>Расшифровка: кто что сказал</h3>
+        <label className="check call-follow-playback">
+          <input type="checkbox" role="switch" checked={followPlayback} onChange={event => setFollowPlayback(event.target.checked)} />
+          Автопрокрутка
+        </label>
+      </header>
       {!segments?.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
       <div ref={transcriptScroll} className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
         <ol>{timeline.map((seg, index) => seg.kind === 'overlap'
