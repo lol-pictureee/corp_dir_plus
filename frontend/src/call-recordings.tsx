@@ -23,12 +23,17 @@ function revealWithin(scroll: HTMLElement, target: Element) {
 
 type TextMatch = { start: number; end: number; index: number };
 
-function markedText(text: string, matches: TextMatch[] | undefined, selected: number) {
+function markedText(text: string, matches: TextMatch[] | undefined, selected: number, time: number,
+  onSelect: ((index: number) => void) | undefined) {
   if (!matches?.length) return text;
   return <>
     {matches.map(({ start, end, index }, i) => <Fragment key={start}>
       {text.slice(matches[i - 1]?.end ?? 0, start)}
-      <mark data-current-match={index === selected ? true : undefined}>{text.slice(start, end)}</mark>
+      <mark data-current-match={index === selected ? true : undefined}>
+        {onSelect ? <button type="button" className="call-match-seek"
+          aria-label={'Перейти к совпадению «' + text.slice(start, end) + '»: ' + fineTimestamp(time)}
+          onClick={() => onSelect(index)}>{text.slice(start, end)}</button> : text.slice(start, end)}
+      </mark>
     </Fragment>)}
     {text.slice(matches[matches.length - 1].end)}
   </>;
@@ -216,7 +221,10 @@ function RecordingDetail({ row, path, organizer, close }: {
             onClick={() => seekTo(seg.start_time)}><time>{timestamp(seg.start_time)}</time></button>
           <div>
             <strong className={seg.speaker ? undefined : 'muted'}>{seg.speaker ?? 'Спикер не определён'}:</strong>
-            <p>{markedText(seg.text, matches.byRow.get(index), selectedMatch)}</p>
+            <p>{markedText(seg.text, matches.byRow.get(index), selectedMatch, seg.start_time, audioFailed ? undefined : match => {
+              setMatchIndex(match);
+              seekTo(seg.start_time);
+            })}</p>
           </div>
         </li>)}</ol>
       </div>
