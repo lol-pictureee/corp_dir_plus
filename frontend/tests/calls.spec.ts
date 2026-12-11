@@ -10,6 +10,7 @@ const headers = { Origin: origin };
 const shareCheck = process.env.CALLS_E2E_SHARE === '1';
 const recordingAudio = process.env.CALLS_E2E_RECORDING_WAV;
 const inviteeAudio = process.env.CALLS_E2E_INVITEE_WAV;
+const overlapCheck = process.env.CALLS_E2E_OVERLAP === '1';
 // Compose allows 30 minutes for audio processing and then 15 for protocol generation.
 const processingTimeout = 46 * 60_000;
 const shareFixtureTitle = 'Corp Calls Share Fixture';
@@ -71,6 +72,7 @@ test('закрытый созвон и посещаемость с двух бр
   test.skip(process.env.CALLS_E2E !== '1', 'Требуется запущенный профиль calls');
   test.setTimeout(recordingAudio ? processingTimeout + 240_000 : 180_000);
   if (inviteeAudio && !recordingAudio) throw new Error('Для двух голосов нужны оба тестовых WAV');
+  if (overlapCheck && !inviteeAudio) throw new Error('Для проверки перебивания нужны оба тестовых WAV');
   const secondBrowser = inviteeAudio ? await chromium.launch({
     channel: process.env.PLAYWRIGHT_CHANNEL,
     args: mediaArgs.map(arg => arg.startsWith('--use-file-for-fake-audio-capture=')
@@ -85,7 +87,7 @@ test('закрытый созвон и посещаемость с двух бр
   const password = randomUUID();
   const created: { id: string; email: string }[] = [];
   let callID: string | undefined;
-  const title = 'Проверка созвона ' + suffix;
+  const title = (overlapCheck ? 'Проверка перебивания ' : 'Проверка созвона ') + suffix;
   async function employee(kind: string) {
     const email = 'call-' + kind + '-' + suffix + '@example.test';
     const response = await page.request.post('/api/users',
@@ -193,18 +195,35 @@ test('закрытый созвон и посещаемость с двух бр
         throw error;
       }
       const beforeSpeech = await receivedPackets(invitedRoom, 'audio');
+      const recordingClock = Date.now();
       await organizerRoom.getByRole('button', { name: /unmute/i }).first().click();
       await expect.poll(() => receivedPackets(invitedRoom, 'audio'), { timeout: 25000 }).toBeGreaterThan(beforeSpeech + 20);
       if (inviteeAudio) {
-        await new Promise(resolve => setTimeout(resolve, 20000));
-        await organizerRoom.getByRole('button', { name: /^mute/i }).first().click();
+        await new Promise(resolve => setTimeout(resolve, overlapCheck ? 6500 : 20000));
+        if (!overlapCheck) await organizerRoom.getByRole('button', { name: /^mute/i }).first().click();
         const beforeInvitee = await receivedPackets(organizerRoom, 'audio');
         await invitedPage.bringToFront();
         await invitedRoom.getByRole('button', { name: 'Unmute microphone', exact: true }).press('Enter');
         await expect(invitedRoom.getByRole('button', { name: 'Mute microphone', exact: true })).toBeVisible();
         await expect.poll(() => receivedPackets(organizerRoom, 'audio'), { timeout: 25000 })
           .toBeGreaterThan(beforeInvitee + 20);
-        await new Promise(resolve => setTimeout(resolve, 20000));
+        if (overlapCheck) {
+          const start = Date.now();
+          const [a, b] = await Promise.all([receivedPackets(organizerRoom, 'audio'), receivedPackets(invitedRoom, 'audio')]);
+          await new Promise(resolve => setTimeout(resolve, 8000));
+          const [endA, endB] = await Promise.all([receivedPackets(organizerRoom, 'audio'), receivedPackets(invitedRoom, 'audio')]);
+          expect(endA - a).toBeGreaterThan(20);
+          expect(endB - b).toBeGreaterThan(20);
+          await page.bringToFront();
+          await organizerRoom.getByRole('button', { name: 'Mute microphone', exact: true }).press('Enter');
+          await expect(organizerRoom.getByRole('button', { name: 'Unmute microphone', exact: true })).toBeVisible();
+          console.log('Двустороннее аудио в окне ' + ((start - recordingClock) / 1000).toFixed(1) + '–' +
+            ((Date.now() - recordingClock) / 1000).toFixed(1) + ' с после сигнала записи; пакеты: ' + (endA - a) + '/' + (endB - b));
+          await new Promise(resolve => setTimeout(resolve, 7000));
+          await invitedPage.bringToFront();
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 20000));
+        }
         await invitedRoom.getByRole('button', { name: 'Mute microphone', exact: true }).press('Enter');
       } else {
         // The local browser repeats the ~16 s WAV; record at least two cycles.
@@ -229,6 +248,17 @@ test('закрытый созвон и посещаемость с двух бр
       expect((await invitee.request.get(path + '/audio')).status()).toBe(403);
       expect((await invitee.request.get(path + '/protocol')).status()).toBe(404);
       expect((await page.request.get(path + '/audio', { headers: { Range: 'bytes=0-63' } })).status()).toBe(206);
+      if (overlapCheck) {
+        const transcript = page.getByRole('region', { name: 'Расшифровка по спикерам' });
+        await expect(transcript.getByRole('listitem').first()).toBeVisible({ timeout: processingTimeout });
+        const rows = await transcript.getByRole('listitem').evaluateAll(items => items.map(item => ({
+          time: item.querySelector('time')?.textContent,
+          speaker: item.querySelector('strong')?.textContent,
+          text: item.querySelector('p')?.textContent,
+        })));
+        console.log('Реплики в вебе: ' + JSON.stringify(rows));
+        return;
+      }
       await expect.poll(async () => (await recordings())[0]?.status, {
         timeout: processingTimeout, intervals: [1000, 3000, 8000, 15000],
       }).toMatch(/^(completed|error)$/);
