@@ -6,6 +6,12 @@
 .call-row .identity,.presence-list li { min-width:0; overflow-wrap:anywhere; }
 .call-notice { padding:16px; margin-block:16px; }
 .call-notice p { margin-block:12px 0; }
+.call-transcript { margin-block:20px; }
+.call-transcript h3 { margin:0 0 12px; }
+.call-transcript-scroll { max-block-size:32rem; overflow-y:auto; }
+.call-transcript li { padding:8px 0; }
+.call-transcript li + li { border-block-start:1px solid var(--line); }
+.call-notice .call-transcript li p { margin:4px 0 0; }
 .call-form { display:grid; gap:12px; }
 .call-form label { display:grid; gap:8px; }
 .call-form input,.call-form textarea { width:100%; min-width:0; }

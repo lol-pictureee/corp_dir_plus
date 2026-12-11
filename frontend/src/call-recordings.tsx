@@ -9,11 +9,13 @@ type Recording = { id: number; status: Status; created_at: string; published_at:
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function CallRecordings({ path, organizer }: { path: string; organizer: boolean }) {
-  const [selected, setSelected] = useState<number>();
+  const [selected, setSelected] = useState<number | null>();
   const url = path + '/recordings';
   const query = useQuery({ queryKey: ['call-recordings', path], queryFn: ({ signal }) => api<Recording[]>(url, { signal }),
     refetchInterval: organizer ? 4000 : 12000 });
-  const current = query.data?.find(row => row.id === selected);
+  const current = selected === undefined
+    ? (organizer ? query.data?.[0] : undefined)
+    : query.data?.find(row => row.id === selected);
   return <section className="surface call-notice" aria-label="Записи и протоколы">
     <h2>Записи и протоколы</h2>
     <ErrorBox error={query.error} retry={() => void query.refetch()} />
@@ -22,13 +24,13 @@ export function CallRecordings({ path, organizer }: { path: string; organizer: b
       ? 'После остановки записи в Jitsi здесь появится аудио. Расшифровка и протокол запустятся автоматически.'
       : 'Организатор ещё не опубликовал протокол.'}</p>}
     {query.data?.map(row => <div className="call-row" key={row.id}>
-      <button className="button" aria-expanded={row.id === selected} onClick={() => setSelected(row.id === selected ? undefined : row.id)}>
-        {date.format(new Date(row.created_at))}
+      <button className="button" aria-expanded={row.id === current?.id} onClick={() => setSelected(row.id === current?.id ? null : row.id)}>
+        Запись №{row.id} · {date.format(new Date(row.created_at))}
       </button>
       <span className="muted">{row.published_at ? 'Протокол опубликован' : statusLabels[row.status]}</span>
     </div>)}
     {current && <RecordingDetail key={current.id} row={current} path={url} organizer={organizer}
-      close={() => setSelected(undefined)} />}
+      close={() => setSelected(null)} />}
   </section>;
 }
 
@@ -70,13 +72,20 @@ function RecordingDetail({ row, path, organizer, close }: {
       <button className="button" disabled={busy} onClick={() => setConfirmation('item')}>Удалить запись</button>
     </div>}
     {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
-    {protocol && <ProtocolView protocol={protocol} />}
-    {organizer && !!detail.data?.segments?.length && <details className="meeting-transcript">
-      <summary>Расшифровка</summary>
+    {organizer && !!detail.data?.segments?.length && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
+      <h3>Расшифровка: кто что сказал</h3>
       {!detail.data.segments.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
-      <ol>{detail.data.segments.map((seg, index) => <li key={index}><time>{timestamp(seg.start_time)}</time>
-        <p>{seg.speaker && <strong>{seg.speaker}: </strong>}{seg.text}</p></li>)}</ol>
-    </details>}
+      <div className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
+        <ol>{detail.data.segments.map((seg, index) => <li key={index}>
+          <time>{timestamp(seg.start_time)}</time>
+          <div>
+            <strong className={seg.speaker ? undefined : 'muted'}>{seg.speaker ?? 'Спикер не определён'}:</strong>
+            <p>{seg.text}</p>
+          </div>
+        </li>)}</ol>
+      </div>
+    </section>}
+    {protocol && <ProtocolView protocol={protocol} />}
     {confirmation && <Dialog title={confirmation === 'publish' ? 'Опубликовать протокол?' : 'Удалить запись?'}
       close={() => setConfirmation(undefined)}>
       <p>{confirmation === 'publish'

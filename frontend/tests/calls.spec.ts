@@ -247,6 +247,9 @@ test('закрытый созвон и посещаемость с двух бр
         expect(first.size).toBe(1);
         expect(second.size).toBe(1);
         expect([...first]).not.toEqual([...second]);
+        const transcript = page.getByRole('region', { name: 'Расшифровка по спикерам' });
+        await expect(transcript.getByText(String([...first][0]) + ':', { exact: true }).first()).toBeVisible();
+        await expect(transcript.getByText(String([...second][0]) + ':', { exact: true }).first()).toBeVisible();
         const md = await page.request.get(path + '/export?format=markdown');
         expect(md.status()).toBe(200);
         expect(md.headers()['content-disposition']).toMatch(/attachment.*\.md"/);
