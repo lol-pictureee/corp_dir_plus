@@ -254,6 +254,14 @@ test('закрытый созвон и посещаемость с двух бр
         const detail = await page.request.get(path + '/detail');
         expect(detail.status()).toBe(200);
         const { speech_overlaps = [], segments = [] } = await detail.json();
+        const search = transcript.getByRole('searchbox', { name: 'Поиск по расшифровке' });
+        const sample = segments[0]?.text.trim().split(/\s+/)[0];
+        if (sample) {
+          await search.fill(sample.toUpperCase());
+          await expect(transcript.locator('mark[data-current-match]')).toHaveText(sample);
+          await search.fill('');
+          await expect(transcript.locator('mark')).toHaveCount(0);
+        }
         await expect(transcript.getByText('Говорят одновременно', { exact: true })).toHaveCount(speech_overlaps.length);
         const player = page.locator('audio[aria-label="Аудиозапись созвона"]');
         const clips = transcript.getByRole('button', { name: /^Перейти к реплике:/ });

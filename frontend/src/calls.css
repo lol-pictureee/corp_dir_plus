@@ -10,6 +10,12 @@
 .call-transcript-header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin-block-end:12px; }
 .call-transcript-header h3 { margin:0; }
 .call-follow-playback { flex:none; }
+.call-transcript-search { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:12px; }
+.call-transcript-search input { flex:1 1 13rem; min-width:0; max-width:100%; min-height:42px; }
+.call-search-actions { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.call-transcript-search small { flex-basis:100%; }
+.call-transcript mark { background-color:#ffe8a6; color:#342600; border-radius:3px; }
+.call-transcript mark[data-current-match] { background-color:#ffc46b; outline:2px solid currentColor; outline-offset:1px; }
 .call-transcript-scroll { max-block-size:32rem; overflow-y:auto; }
 .call-transcript li { padding:8px 0; }
 .call-transcript li + li { border-block-start:1px solid var(--line); }

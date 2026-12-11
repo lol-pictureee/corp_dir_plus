@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { api, write } from './api';
 import type { Detail, Protocol, Status } from './meetings';
 import { ProtocolView, statusLabels, timestamp } from './meetings';
@@ -11,6 +11,27 @@ const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 
 function fineTimestamp(seconds: number) {
   const centiseconds = Math.round(seconds * 100);
   return timestamp(Math.floor(centiseconds / 100)) + ',' + String(centiseconds % 100).padStart(2, '0');
+}
+
+function revealWithin(scroll: HTMLElement, target: Element) {
+  const bounds = scroll.getBoundingClientRect();
+  const active = target.getBoundingClientRect();
+  if (active.top < bounds.top || active.bottom > bounds.bottom) {
+    scroll.scrollTop += active.top - bounds.top - 8;
+  }
+}
+
+type TextMatch = { start: number; end: number; index: number };
+
+function markedText(text: string, matches: TextMatch[] | undefined, selected: number) {
+  if (!matches?.length) return text;
+  return <>
+    {matches.map(({ start, end, index }, i) => <Fragment key={start}>
+      {text.slice(matches[i - 1]?.end ?? 0, start)}
+      <mark data-current-match={index === selected ? true : undefined}>{text.slice(start, end)}</mark>
+    </Fragment>)}
+    {text.slice(matches[matches.length - 1].end)}
+  </>;
 }
 
 export function CallRecordings({ path, organizer }: { path: string; organizer: boolean }) {
@@ -46,6 +67,8 @@ function RecordingDetail({ row, path, organizer, close }: {
   const [audioFailed, setAudioFailed] = useState(false);
   const [playhead, setPlayhead] = useState<number | null>(null);
   const [followPlayback, setFollowPlayback] = useState(true);
+  const [search, setSearch] = useState('');
+  const [matchIndex, setMatchIndex] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
   const transcriptScroll = useRef<HTMLDivElement>(null);
   const pendingSeek = useRef<number | null>(null);
@@ -85,6 +108,26 @@ function RecordingDetail({ row, path, organizer, close }: {
     ...(segments ?? []).map(segment => ({ ...segment, kind: 'speech' as const })),
     ...(detail.data?.speech_overlaps ?? []).map(span => ({ ...span, kind: 'overlap' as const })),
   ].sort((a, b) => a.start_time - b.start_time), [segments, detail.data?.speech_overlaps]);
+  const needle = search.trim();
+  const matches = useMemo(() => {
+    const byRow = new Map<number, TextMatch[]>();
+    let count = 0;
+    if (needle) {
+      const literal = new RegExp(needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu');
+      timeline.forEach((seg, rowIndex) => {
+        if (seg.kind !== 'speech') return;
+        const row = Array.from(seg.text.matchAll(literal), match =>
+          ({ start: match.index, end: match.index + match[0].length, index: count++ }));
+        if (row.length) byRow.set(rowIndex, row);
+      });
+    }
+    return { byRow, count };
+  }, [needle, timeline]);
+  const selectedMatch = Math.min(matchIndex, matches.count - 1);
+  function moveMatch(step: number) {
+    if (matches.count > 0) setMatchIndex((selectedMatch + step + matches.count) % matches.count);
+  }
+
   // When speech intervals overlap, follow the most recently started utterance.
   let activeIndex = -1;
   if (playhead !== null && !audioFailed) {
@@ -97,16 +140,17 @@ function RecordingDetail({ row, path, organizer, close }: {
     }
   }
   useEffect(() => {
-    if (!followPlayback) return;
+    if (!followPlayback || needle) return;
     const scroll = transcriptScroll.current;
     const row = scroll?.querySelector('[aria-current="true"]');
     if (!scroll || !row) return;
-    const bounds = scroll.getBoundingClientRect();
-    const active = row.getBoundingClientRect();
-    if (active.top < bounds.top || active.bottom > bounds.bottom) {
-      scroll.scrollTop += active.top - bounds.top - 8;
-    }
-  }, [activeIndex, followPlayback, timeline]);
+    revealWithin(scroll, row);
+  }, [activeIndex, followPlayback, needle, timeline]);
+  useEffect(() => {
+    const scroll = transcriptScroll.current;
+    const result = scroll?.querySelector('[data-current-match]');
+    if (scroll && result) revealWithin(scroll, result);
+  }, [selectedMatch, matches]);
   const busy = row.status === 'transcribing' || row.status === 'analyzing';
   return <div className="call-notice">
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
@@ -140,6 +184,21 @@ function RecordingDetail({ row, path, organizer, close }: {
         </label>
       </header>
       {!segments?.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
+      {Boolean(segments?.length) && <div className="call-transcript-search" role="search" aria-label="Поиск по расшифровке">
+        <input type="search" aria-label="Поиск по расшифровке" placeholder="Найти слово или фразу" value={search}
+          onChange={event => { setSearch(event.target.value); setMatchIndex(0); }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            moveMatch(event.shiftKey ? -1 : 1);
+          }} />
+        <div className="call-search-actions">
+          <button type="button" className="button" disabled={matches.count < 2} onClick={() => moveMatch(-1)}>Назад</button>
+          <button type="button" className="button" disabled={matches.count < 2} onClick={() => moveMatch(1)}>Дальше</button>
+          <span className="muted" role="status">{needle && (matches.count ? `Совпадение ${selectedMatch + 1} из ${matches.count}` : 'Совпадений нет')}</span>
+        </div>
+        {needle && followPlayback && <small className="muted">На время поиска автопрокрутка приостановлена.</small>}
+      </div>}
       <div ref={transcriptScroll} className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
         <ol>{timeline.map((seg, index) => seg.kind === 'overlap'
           ? <li className="call-overlap" key={'overlap-' + index}>
@@ -157,7 +216,7 @@ function RecordingDetail({ row, path, organizer, close }: {
             onClick={() => seekTo(seg.start_time)}><time>{timestamp(seg.start_time)}</time></button>
           <div>
             <strong className={seg.speaker ? undefined : 'muted'}>{seg.speaker ?? 'Спикер не определён'}:</strong>
-            <p>{seg.text}</p>
+            <p>{markedText(seg.text, matches.byRow.get(index), selectedMatch)}</p>
           </div>
         </li>)}</ol>
       </div>
