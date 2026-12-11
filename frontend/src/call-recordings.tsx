@@ -8,6 +8,11 @@ import { Dialog, ErrorBox, Skeleton } from './ui';
 type Recording = { id: number; status: Status; created_at: string; published_at: string | null };
 const date = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' });
 
+function fineTimestamp(seconds: number) {
+  const centiseconds = Math.round(seconds * 100);
+  return timestamp(Math.floor(centiseconds / 100)) + ',' + String(centiseconds % 100).padStart(2, '0');
+}
+
 export function CallRecordings({ path, organizer }: { path: string; organizer: boolean }) {
   const [selected, setSelected] = useState<number | null>();
   const url = path + '/recordings';
@@ -56,6 +61,11 @@ function RecordingDetail({ row, path, organizer, close }: {
     },
   });
   const protocol = organizer ? detail.data?.summary : published.data;
+  const segments = detail.data?.segments ?? [];
+  const timeline = [
+    ...segments.map(segment => ({ ...segment, kind: 'speech' as const })),
+    ...(detail.data?.speech_overlaps ?? []).map(span => ({ ...span, kind: 'overlap' as const })),
+  ].sort((a, b) => a.start_time - b.start_time);
   const busy = row.status === 'transcribing' || row.status === 'analyzing';
   return <div className="call-notice">
     <ErrorBox error={detail.error ?? published.error ?? action.error} />
@@ -72,11 +82,19 @@ function RecordingDetail({ row, path, organizer, close }: {
       <button className="button" disabled={busy} onClick={() => setConfirmation('item')}>Удалить запись</button>
     </div>}
     {(organizer ? detail.isPending : published.isPending) && <Skeleton />}
-    {organizer && !!detail.data?.segments?.length && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
+    {organizer && timeline.length > 0 && <section className="meeting-transcript call-transcript" aria-label="Расшифровка по спикерам">
       <h3>Расшифровка: кто что сказал</h3>
-      {!detail.data.segments.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
+      {!segments.some(seg => seg.speaker) && <p className="muted">Говорящие не размечены.</p>}
       <div className="call-transcript-scroll" role="region" aria-label="Реплики по времени" tabIndex={0}>
-        <ol>{detail.data.segments.map((seg, index) => <li key={index}>
+        <ol>{timeline.map((seg, index) => seg.kind === 'overlap'
+          ? <li className="call-overlap" key={'overlap-' + index}>
+            <div className="call-overlap-content">
+              <span className="call-overlap-range">{fineTimestamp(seg.start_time)}–{fineTimestamp(seg.end_time)}</span>
+              <strong>Говорят одновременно</strong>
+              <p>Расшифровка этого участка может быть неполной.</p>
+            </div>
+          </li>
+          : <li key={'speech-' + index}>
           <time>{timestamp(seg.start_time)}</time>
           <div>
             <strong className={seg.speaker ? undefined : 'muted'}>{seg.speaker ?? 'Спикер не определён'}:</strong>

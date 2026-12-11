@@ -52,6 +52,31 @@ def speaker_turns(original, aligned):
     return output
 
 
+def speech_overlaps(turns):
+    """Return contiguous spans with at least two distinct active speakers."""
+    events = {}
+    for start, end, speaker in turns:
+        if not math.isfinite(start) or not math.isfinite(end) or not 0 <= start < end:
+            continue
+        events.setdefault(start, []).append((speaker, 1))
+        events.setdefault(end, []).append((speaker, -1))
+    active = {}
+    overlap_start = None
+    result = []
+    for timecode, changes in sorted(events.items()):
+        for speaker, delta in changes:
+            active[speaker] = active.get(speaker, 0) + delta
+            if active[speaker] == 0:
+                del active[speaker]
+        if len(active) >= 2 and overlap_start is None:
+            overlap_start = timecode
+        elif len(active) < 2 and overlap_start is not None:
+            if timecode - overlap_start >= 0.25:
+                result.append({"start_time": overlap_start, "end_time": timecode})
+            overlap_start = None
+    return result
+
+
 def align_segments(whisperx, source, aligner, metadata, audio):
     """Keep the association when WhisperX splits an ASR segment into sentences."""
     return {
@@ -82,7 +107,8 @@ class SpeakerPipeline:
 
     def apply(self, path, segments, language):
         if not segments or not (self.token or self.offline) or time.monotonic() < self._retry_after:
-            return segments
+            return segments, []
+        overlaps = []
         try:
             import whisperx
             from whisperx.diarize import DiarizationPipeline
@@ -91,24 +117,26 @@ class SpeakerPipeline:
             logging.getLogger("whisperx.alignment").setLevel(logging.ERROR)
             if self._diarize is None:
                 self._diarize = DiarizationPipeline(token=self.token or None, device="cpu")
+            audio = whisperx.load_audio(path)
+            diarized = self._diarize(audio)
+            overlaps = speech_overlaps(diarized[["start", "end", "speaker"]].itertuples(index=False, name=None))
             if self._alignment is None or self._alignment[0] != language:
                 self._alignment = (
                     language,
                     *whisperx.load_align_model(language_code=language, device="cpu", model_cache_only=self.offline),
                 )
             _, aligner, metadata = self._alignment
-            audio = whisperx.load_audio(path)
             source = [
                 {"start": seg["start_time"], "end": seg["end_time"], "text": seg["text"]}
                 for seg in segments
             ]
             aligned = align_segments(whisperx, source, aligner, metadata, audio)
-            result = whisperx.assign_word_speakers(self._diarize(audio), aligned, fill_nearest=False)
+            result = whisperx.assign_word_speakers(diarized, aligned, fill_nearest=False)
             self.status = "ready"
-            return speaker_turns(segments, result["segments"])
+            return speaker_turns(segments, result["segments"]), overlaps
         except Exception as exc:
             self.status = "unavailable"
             self._retry_after = time.monotonic() + 60
             # Do not log request content, URLs or the credentials used for model access.
             logger.warning("WhisperX unavailable (%s); keeping original transcript", type(exc).__name__)
-            return segments
+            return segments, overlaps

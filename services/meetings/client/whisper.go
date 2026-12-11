@@ -52,7 +52,7 @@ func checkInt(key string, def int) int {
 }
 
 // Transcribe sends audio bytes to the whisper service and returns segments with timestamps.
-func (c *WhisperClient) Transcribe(ctx context.Context, filename string, data []byte) ([]models.TranscriptSegment, error) {
+func (c *WhisperClient) Transcribe(ctx context.Context, filename string, data []byte) (models.Transcript, error) {
 	payload := map[string]interface{}{
 		"filename": filename,
 		"data":     base64.StdEncoding.EncodeToString(data),
@@ -60,69 +60,37 @@ func (c *WhisperClient) Transcribe(ctx context.Context, filename string, data []
 
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return nil, fmt.Errorf("marshal whisper request: %w", err)
+		return models.Transcript{}, fmt.Errorf("marshal whisper request: %w", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", c.baseURL+"/transcribe", bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("create whisper request: %w", err)
+		return models.Transcript{}, fmt.Errorf("create whisper request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("whisper transcribe request failed: %w", err)
+		return models.Transcript{}, fmt.Errorf("whisper transcribe request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		buf := new(bytes.Buffer)
 		buf.ReadFrom(resp.Body)
-		return nil, fmt.Errorf("whisper returned status %d: %s", resp.StatusCode, buf.String())
+		return models.Transcript{}, fmt.Errorf("whisper returned status %d: %s", resp.StatusCode, buf.String())
 	}
 
 	var result struct {
-		Segments []map[string]interface{} `json:"segments"`
-		Error    *string                  `json:"error,omitempty"`
+		models.Transcript
+		Error *string `json:"error,omitempty"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode whisper response: %w", err)
+		return models.Transcript{}, fmt.Errorf("decode whisper response: %w", err)
 	}
 	if result.Error != nil {
-		return nil, fmt.Errorf("whisper error: %s", *result.Error)
+		return models.Transcript{}, fmt.Errorf("whisper error: %s", *result.Error)
 	}
 
-	var segments []models.TranscriptSegment
-	for _, segMap := range result.Segments {
-		seg := models.TranscriptSegment{}
-		if v, ok := segMap["start_time"]; ok {
-			switch val := v.(type) {
-			case float64:
-				seg.StartTime = val
-			case int:
-				seg.StartTime = float64(val)
-			}
-		}
-		if v, ok := segMap["end_time"]; ok {
-			switch val := v.(type) {
-			case float64:
-				seg.EndTime = val
-			case int:
-				seg.EndTime = float64(val)
-			}
-		}
-		if v, ok := segMap["text"]; ok {
-			if s, ok := v.(string); ok {
-				seg.Text = s
-			}
-		}
-		if v, ok := segMap["speaker"]; ok && v != nil {
-			if speaker, ok := v.(string); ok {
-				seg.Speaker = &speaker
-			}
-		}
-		segments = append(segments, seg)
-	}
-
-	return segments, nil
+	return result.Transcript, nil
 }

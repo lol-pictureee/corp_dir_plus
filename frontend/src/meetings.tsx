@@ -15,7 +15,8 @@ export interface Protocol {
   tasks: { text: string; assigned_to?: string; due_date?: string }[];
   quotes: { text: string; start_time?: number | null }[];
 }
-export interface Detail { meeting: Meeting; segments: Segment[] | null; summary?: Protocol }
+export interface SpeechOverlap { start_time: number; end_time: number }
+export interface Detail { meeting: Meeting; segments: Segment[] | null; summary?: Protocol; speech_overlaps?: SpeechOverlap[] }
 
 export const statusLabels: Record<Status, string> = {
   loaded: 'Загружено', transcribing: 'Расшифровка', analyzing: 'Анализ',

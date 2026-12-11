@@ -165,16 +165,16 @@ func (h *Handler) runPipeline(ctx context.Context, meetingID int64, filename str
 	log.Printf("[process] Meeting %d (%s): start transcription", meetingID, filename)
 	h.store.UpdateMeetingStatus(ctx, meetingID, models.StatusTranscribing, nil)
 
-	segments, err := h.whisper.Transcribe(ctx, filename, audioData)
+	transcript, err := h.whisper.Transcribe(ctx, filename, audioData)
 	if err != nil {
 		msg := "Whisper failed: " + err.Error()
 		log.Printf("[process] Meeting %d: %v", meetingID, err)
 		h.store.UpdateMeetingStatus(ctx, meetingID, models.StatusError, strPtr(msg))
 		return
 	}
-	log.Printf("[process] Meeting %d: got %d segments from whisper", meetingID, len(segments))
+	log.Printf("[process] Meeting %d: got %d segments from whisper", meetingID, len(transcript.Segments))
 
-	if err := h.store.SaveTranscriptSegments(ctx, meetingID, segments); err != nil {
+	if err := h.store.SaveTranscriptSegments(ctx, meetingID, transcript); err != nil {
 		msg := "Failed to save transcript: " + err.Error()
 		log.Printf("[process] Meeting %d: %v", meetingID, err)
 		h.store.UpdateMeetingStatus(ctx, meetingID, models.StatusError, strPtr(msg))
@@ -295,8 +295,15 @@ func (h *Handler) GetMeeting(w http.ResponseWriter, r *http.Request) {
 		"meeting": meeting,
 	}
 
-	segments, _ := h.store.GetTranscriptSegments(r.Context(), id)
-	result["segments"] = segments
+	transcript, err := h.store.GetTranscriptSegments(r.Context(), id)
+	if err != nil {
+		writeJSONError(w, "Transcript unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	result["segments"] = transcript.Segments
+	if len(transcript.SpeechOverlaps) > 0 {
+		result["speech_overlaps"] = transcript.SpeechOverlaps
+	}
 
 	summary, _ := h.store.GetSummary(r.Context(), id)
 	if summary != nil {

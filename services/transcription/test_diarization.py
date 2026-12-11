@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-from diarization import SpeakerPipeline, align_segments, speaker_turns
+from diarization import SpeakerPipeline, align_segments, speaker_turns, speech_overlaps
 
 
 def segment(text, start=0, end=5):
@@ -60,7 +60,14 @@ class SpeakerTurnsTest(unittest.TestCase):
         source = [segment("Текст не потерян.")]
         pipeline = SpeakerPipeline("")
         self.assertEqual(pipeline.status, "missing_token")
-        self.assertIs(pipeline.apply("/not-opened.wav", source, "ru"), source)
+        segments, overlaps = pipeline.apply("/not-opened.wav", source, "ru")
+        self.assertIs(segments, source)
+        self.assertEqual(overlaps, [])
+
+    def test_overlap_requires_distinct_speakers_and_merges_continuous_spans(self):
+        turns = [(0, 3, "a"), (1, 2, "a"), (2, 4, "b"), (3, 5, "c"), (4.8, 4.9, "a")]
+        self.assertEqual(speech_overlaps(turns), [{"start_time": 2, "end_time": 4}])
+        self.assertEqual(speech_overlaps([(0, 1, "a"), (1, 2, "b")]), [])
 
     def test_explicit_offline_mode_allows_cached_models_without_token(self):
         pipeline = SpeakerPipeline("", offline=True)

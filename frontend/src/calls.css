@@ -12,6 +12,10 @@
 .call-transcript li { padding:8px 0; }
 .call-transcript li + li { border-block-start:1px solid var(--line); }
 .call-notice .call-transcript li p { margin:4px 0 0; }
+.call-transcript .call-overlap { padding:8px 12px; border:1px solid var(--line); border-inline-start:3px solid var(--accent); border-radius:8px; background:var(--accent-soft); }
+.call-overlap-content { display:flex; flex-wrap:wrap; gap:0 12px; align-items:baseline; }
+.call-overlap-content p { flex-basis:100%; }
+.call-overlap-range { font-variant-numeric:tabular-nums; color:var(--accent); }
 .call-form { display:grid; gap:12px; }
 .call-form label { display:grid; gap:8px; }
 .call-form input,.call-form textarea { width:100%; min-width:0; }

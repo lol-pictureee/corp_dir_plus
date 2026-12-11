@@ -251,11 +251,16 @@ test('закрытый созвон и посещаемость с двух бр
       if (overlapCheck) {
         const transcript = page.getByRole('region', { name: 'Расшифровка по спикерам' });
         await expect(transcript.getByRole('listitem').first()).toBeVisible({ timeout: processingTimeout });
-        const rows = await transcript.getByRole('listitem').evaluateAll(items => items.map(item => ({
+        const detail = await page.request.get(path + '/detail');
+        expect(detail.status()).toBe(200);
+        const { speech_overlaps = [] } = await detail.json();
+        await expect(transcript.getByText('Говорят одновременно', { exact: true })).toHaveCount(speech_overlaps.length);
+        const rows = await transcript.getByRole('listitem').filter({ has: page.locator('time') }).evaluateAll(items => items.map(item => ({
           time: item.querySelector('time')?.textContent,
           speaker: item.querySelector('strong')?.textContent,
           text: item.querySelector('p')?.textContent,
         })));
+        console.log('Обнаруженные интервалы наложения речи: ' + JSON.stringify(speech_overlaps));
         console.log('Реплики в вебе: ' + JSON.stringify(rows));
         return;
       }

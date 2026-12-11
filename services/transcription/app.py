@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from typing import List, Optional
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from faster_whisper import WhisperModel
 from diarization import SpeakerPipeline
 
@@ -59,8 +59,14 @@ class TranscriptSegment(BaseModel):
     speaker: Optional[str] = None
 
 
+class SpeechOverlap(BaseModel):
+    start_time: float
+    end_time: float
+
+
 class TranscribeResponse(BaseModel):
     segments: List[TranscriptSegment]
+    speech_overlaps: List[SpeechOverlap] = Field(default_factory=list)
     language: Optional[str] = None
     duration: Optional[float] = None
     error: Optional[str] = None
@@ -171,11 +177,13 @@ async def transcribe(request: TranscribeRequest):
             info.language_probability,
         )
 
+        overlaps = []
         if speaker_pipeline and result_segments:
-            labeled = speaker_pipeline.apply(tmp_path, [s.model_dump() for s in result_segments], info.language)
+            labeled, overlaps = speaker_pipeline.apply(tmp_path, [s.model_dump() for s in result_segments], info.language)
             result_segments = [TranscriptSegment(**segment) for segment in labeled]
         return TranscribeResponse(
             segments=result_segments,
+            speech_overlaps=[SpeechOverlap(**interval) for interval in overlaps],
             language=info.language,
             duration=float(getattr(info, "duration", 0.0) or 0.0),
         )

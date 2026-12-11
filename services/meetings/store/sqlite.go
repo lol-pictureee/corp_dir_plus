@@ -217,8 +217,11 @@ func (s *Store) UpdateMeetingStatus(ctx context.Context, id int64, status models
 	return err
 }
 
-// SaveTranscriptSegments replaces all segments for a given meeting.
-func (s *Store) SaveTranscriptSegments(ctx context.Context, meetingID int64, segments []models.TranscriptSegment) error {
+// Overlap events share the transcript timeline, but are never treated as speech.
+const overlapMarker = "event:speech_overlap"
+
+// SaveTranscriptSegments replaces the transcript and its timing events atomically.
+func (s *Store) SaveTranscriptSegments(ctx context.Context, meetingID int64, transcript models.Transcript) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -233,41 +236,56 @@ func (s *Store) SaveTranscriptSegments(ctx context.Context, meetingID int64, seg
 		return err
 	}
 	defer stmt.Close()
-	for _, seg := range segments {
+	for _, seg := range transcript.Segments {
 		speaker := ptrVal(seg.Speaker)
 		_, err = stmt.ExecContext(ctx, meetingID, seg.StartTime, seg.EndTime, seg.Text, speaker)
 		if err != nil {
 			return err
 		}
 	}
+	for _, span := range transcript.SpeechOverlaps {
+		if !(span.StartTime >= 0 && span.EndTime > span.StartTime) {
+			return fmt.Errorf("invalid speech overlap")
+		}
+		if _, err := stmt.ExecContext(ctx, meetingID, span.StartTime, span.EndTime, "", overlapMarker); err != nil {
+			return fmt.Errorf("store speech overlap: %w", err)
+		}
+	}
 	return tx.Commit()
 }
 
 // GetTranscriptSegments retrieves all segments for a given meeting, ordered by start_time.
-func (s *Store) GetTranscriptSegments(ctx context.Context, meetingID int64) ([]models.TranscriptSegment, error) {
+func (s *Store) GetTranscriptSegments(ctx context.Context, meetingID int64) (models.Transcript, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT start_time, end_time, text, speaker FROM transcript_segments WHERE meeting_id = ? ORDER BY start_time ASC`, meetingID)
 	if err != nil {
-		return nil, err
+		return models.Transcript{}, err
 	}
 	defer rows.Close()
-	var segments []models.TranscriptSegment
+	var transcript models.Transcript
 	for rows.Next() {
 		var seg models.TranscriptSegment
 		var speaker *string
 		err := rows.Scan(&seg.StartTime, &seg.EndTime, &seg.Text, &speaker)
 		if err != nil {
-			return nil, err
+			return models.Transcript{}, err
 		}
 		seg.Speaker = speaker
-		segments = append(segments, seg)
+		if speaker != nil && *speaker == overlapMarker && seg.Text == "" {
+			transcript.SpeechOverlaps = append(transcript.SpeechOverlaps, models.SpeechOverlap{
+				StartTime: seg.StartTime, EndTime: seg.EndTime,
+			})
+		} else {
+			transcript.Segments = append(transcript.Segments, seg)
+		}
 	}
-	return segments, rows.Err()
+	return transcript, rows.Err()
 }
 
 // FullText возвращает транскрипт с таймкодами: строки вида "[12.5 — 15.0] текст".
 // Таймкоды нужны модели, чтобы ссылаться на моменты встречи в цитатах.
 func (s *Store) FullText(ctx context.Context, meetingID int64) (string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT start_time, end_time, text, speaker FROM transcript_segments WHERE meeting_id = ? ORDER BY start_time ASC`, meetingID)
+	rows, err := s.db.QueryContext(ctx, `SELECT start_time, end_time, text, speaker FROM transcript_segments
+		WHERE meeting_id = ? AND NOT (coalesce(speaker, '') = ? AND text = '') ORDER BY start_time ASC`, meetingID, overlapMarker)
 	if err != nil {
 		return "", err
 	}
@@ -292,7 +310,8 @@ func (s *Store) FullText(ctx context.Context, meetingID int64) (string, error) {
 
 // PlainText возвращает транскрипт без таймкодов (для экспорта).
 func (s *Store) PlainText(ctx context.Context, meetingID int64) (string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT text FROM transcript_segments WHERE meeting_id = ? ORDER BY start_time ASC`, meetingID)
+	rows, err := s.db.QueryContext(ctx, `SELECT text FROM transcript_segments
+		WHERE meeting_id = ? AND NOT (coalesce(speaker, '') = ? AND text = '') ORDER BY start_time ASC`, meetingID, overlapMarker)
 	if err != nil {
 		return "", err
 	}

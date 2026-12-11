@@ -27,8 +27,18 @@ func TestDeleteMeetingRemovesDataAndAudio(t *testing.T) {
 	if err := h.store.CreateMeeting(ctx, m); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.store.SaveTranscriptSegments(ctx, m.ID, []models.TranscriptSegment{{Text: "Test"}}); err != nil {
+	if err := h.store.SaveTranscriptSegments(ctx, m.ID, models.Transcript{
+		Segments:       []models.TranscriptSegment{{Text: "Test"}},
+		SpeechOverlaps: []models.SpeechOverlap{{StartTime: 1.25, EndTime: 2.5}},
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if rows, err := h.store.GetTranscriptSegments(ctx, m.ID); err != nil || len(rows.Segments) != 1 ||
+		len(rows.SpeechOverlaps) != 1 || rows.SpeechOverlaps[0].StartTime != 1.25 || rows.SpeechOverlaps[0].EndTime != 2.5 {
+		t.Fatalf("unexpected transcript=%+v, err=%v", rows, err)
+	}
+	if text, err := h.store.FullText(ctx, m.ID); err != nil || text != "[0.0 — 0.0] Test\n" {
+		t.Fatalf("text must only contain speech, got %q, err=%v", text, err)
 	}
 	if err := h.store.SaveSummary(ctx, m.ID, `{"summary":"Test"}`, "Test"); err != nil {
 		t.Fatal(err)
@@ -56,7 +66,7 @@ func TestDeleteMeetingRemovesDataAndAudio(t *testing.T) {
 	if _, err := h.store.GetMeeting(ctx, m.ID); err == nil {
 		t.Fatal("meeting still exists")
 	}
-	if rows, err := h.store.GetTranscriptSegments(ctx, m.ID); err != nil || len(rows) != 0 {
+	if rows, err := h.store.GetTranscriptSegments(ctx, m.ID); err != nil || len(rows.Segments) != 0 || len(rows.SpeechOverlaps) != 0 {
 		t.Fatalf("remaining segments=%v, err=%v", rows, err)
 	}
 	if summary, err := h.store.GetSummary(ctx, m.ID); err != nil || summary != nil {
