@@ -61,11 +61,11 @@ docker compose stop
 
 Каталог с вымышленными сотрудниками:
 
-![Каталог сотрудников corp_dir_plus](docs/screenshots/catalog.png)
+![Каталог сотрудников corp_dir_plus в светлой теме](docs/screenshots/catalog-light.png)
 
 Расшифровка тестового созвона с синтетическими голосами: плеер, поиск и отметка перебивания.
 
-![Расшифровка созвона с поиском и отметками спикеров](docs/screenshots/call-transcript.png)
+![Расшифровка созвона в светлой теме с поиском и отметками спикеров](docs/screenshots/call-transcript-light.png)
 
 ## Устройство проекта
 
